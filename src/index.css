@@ -104,6 +104,28 @@
     animation: dialog-arrive 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 
+  .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
+    min-height: min(34rem, calc(100dvh - 1.5rem));
+  }
+
+  @media (min-width: 640px) {
+    .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
+      min-height: min(34rem, 92dvh);
+    }
+  }
+
+  @media (min-width: 768px) {
+    .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
+      min-height: min(34rem, calc(100dvh - 6rem));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
+      min-height: min(35.5rem, calc(100dvh - 8rem));
+    }
+  }
+
   .penny-modal-overlay {
     animation: overlay-arrive 220ms ease-out both;
   }

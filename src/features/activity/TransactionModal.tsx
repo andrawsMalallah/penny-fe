@@ -210,6 +210,7 @@ export function TransactionModal({
       }
       subtitle={customSubtitle}
       size="lg"
+      className="penny-transaction-dialog"
       footer={
         <>
           <button
