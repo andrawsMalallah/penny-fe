@@ -4,13 +4,27 @@ export type AppRouteName =
   | 'overview'
   | 'activity'
   | 'accounts'
+  | 'groups'
   | 'debts'
   | 'debt-detail'
   | 'budgets'
   | 'recurring'
   | 'analytics'
   | 'monthly'
+  | 'categories'
+  | 'more'
   | 'settings';
+
+/** The pages inside Settings; without one, its list is shown. */
+export const SETTINGS_SECTIONS = [
+  'profile',
+  'preferences',
+  'security',
+  'devices',
+  'about',
+  'delete-account',
+] as const;
+export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 export interface ActivityFilters {
   account: string;
@@ -19,13 +33,18 @@ export interface ActivityFilters {
   currency: '' | CurrencyCode;
   start: string;
   end: string;
-  page: number;
 }
 
 export interface ParsedRoute {
   name: AppRouteName;
   debtId?: number;
+  /** Shows only this group's accounts on Accounts. */
+  groupId?: number;
+  /** Opens Recurring on every plan of this account or category. */
+  accountId?: number;
+  categoryId?: number;
   month?: string;
+  settingsSection?: SettingsSection;
   activity: ActivityFilters;
 }
 
@@ -36,8 +55,12 @@ export const DEFAULT_ACTIVITY_FILTERS: ActivityFilters = {
   currency: '',
   start: '',
   end: '',
-  page: 1,
 };
+
+function readId(params: URLSearchParams, name: string): number | undefined {
+  const value = params.get(name) ?? '';
+  return /^\d+$/.test(value) ? Number(value) : undefined;
+}
 
 export function parseHashRoute(hash: string): ParsedRoute {
   const cleaned = hash.replace(/^#\/?/, '').trim();
@@ -59,7 +82,6 @@ export function parseHashRoute(hash: string): ParsedRoute {
   }
 
   if (path === 'activity') {
-    const pageNum = Number(params.get('page') || '1');
     const currencyRaw = params.get('currency') || '';
     const currency = currencyRaw === 'IQD' || currencyRaw === 'USD' ? currencyRaw : '';
     return {
@@ -71,8 +93,32 @@ export function parseHashRoute(hash: string): ParsedRoute {
         currency,
         start: params.get('start') || '',
         end: params.get('end') || '',
-        page: Number.isFinite(pageNum) && pageNum >= 1 ? Math.floor(pageNum) : 1,
       },
+    };
+  }
+
+  if (path.startsWith('settings/')) {
+    return {
+      name: 'settings',
+      settingsSection: SETTINGS_SECTIONS.find((section) => path === `settings/${section}`),
+      activity: { ...DEFAULT_ACTIVITY_FILTERS },
+    };
+  }
+
+  if (path === 'accounts') {
+    return {
+      name: 'accounts',
+      groupId: readId(params, 'group'),
+      activity: { ...DEFAULT_ACTIVITY_FILTERS },
+    };
+  }
+
+  if (path === 'recurring') {
+    return {
+      name: 'recurring',
+      accountId: readId(params, 'account'),
+      categoryId: readId(params, 'category'),
+      activity: { ...DEFAULT_ACTIVITY_FILTERS },
     };
   }
 
@@ -94,10 +140,11 @@ export function parseHashRoute(hash: string): ParsedRoute {
 
   const simpleRoutes: AppRouteName[] = [
     'overview',
-    'accounts',
+    'groups',
+    'categories',
     'debts',
-    'recurring',
     'analytics',
+    'more',
     'settings',
   ];
   const matched = simpleRoutes.find((r) => r === path);
@@ -121,13 +168,28 @@ export function buildHashRoute(route: Partial<ParsedRoute> & { name: AppRouteNam
     if (f.currency) params.set('currency', f.currency);
     if (f.start) params.set('start', f.start);
     if (f.end) params.set('end', f.end);
-    if (f.page > 1) params.set('page', String(f.page));
     const qs = params.toString();
     return qs ? `#activity?${qs}` : '#activity';
   }
 
+  if (route.name === 'accounts' && route.groupId) {
+    return `#accounts?group=${route.groupId}`;
+  }
+
+  if (route.name === 'recurring' && route.accountId) {
+    return `#recurring?account=${route.accountId}`;
+  }
+
+  if (route.name === 'recurring' && route.categoryId) {
+    return `#recurring?category=${route.categoryId}`;
+  }
+
   if ((route.name === 'budgets' || route.name === 'monthly') && route.month) {
     return `#${route.name}?month=${encodeURIComponent(route.month)}`;
+  }
+
+  if (route.name === 'settings' && route.settingsSection) {
+    return `#settings/${route.settingsSection}`;
   }
 
   return `#${route.name}`;

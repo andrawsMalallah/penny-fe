@@ -6,27 +6,26 @@
   "scripts": {
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "vite build",
-    "test": "tsx --test src/api/adapters.test.ts src/components/layout/navigation.test.ts src/components/ui/Pagination.test.ts src/components/ui/SearchableSelect.test.ts src/context/sessionStartup.test.ts src/utils/money.test.ts src/utils/date.test.ts src/utils/router.test.ts",
+    "test": "tsx --test src/features/accounts/accountGroups.test.ts src/features/activity/dayGroups.test.ts src/api/adapters.test.ts src/api/client.test.ts src/api/formRequestId.test.ts src/components/layout/navigation.test.ts src/components/ui/dialogHistory.test.ts src/components/ui/SearchableSelect.test.ts src/context/sessionEnd.test.ts src/context/sessionStartup.test.ts src/features/auth/resetStep.test.ts src/features/categories/categoryIcons.test.ts src/features/debts/personGroups.test.ts src/utils/money.test.ts src/utils/amountInput.test.ts src/utils/moneyRecords.test.ts src/utils/date.test.ts src/utils/joinDetails.test.ts src/utils/router.test.ts src/utils/loadPages.test.ts src/utils/pageHistory.test.ts src/features/overview/topAccounts.test.ts src/features/activity/entryPages.test.ts",
     "preview": "vite preview",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
-    "@fontsource/ibm-plex-mono": "^5.3.0",
-    "@fontsource/ibm-plex-sans-arabic": "^5.3.0",
-    "@fontsource/plus-jakarta-sans": "^5.3.0",
-    "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^6.1.1",
-    "lucide-react": "^0.546.0",
-    "react": "^19.0.1",
-    "react-dom": "^19.0.1",
-    "vite": "^8.3.0"
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "@fontsource/plus-jakarta-sans": "^5.3.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^6.4.0",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "vite": "^8.4.6"
   },
   "devDependencies": {
-    "@types/node": "^22.14.0",
-    "@types/react": "^19.3.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
-    "typescript": "^7.0.2"
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import { apiRequest, generateRequestId } from './client';
+import { apiRequest, clearCsrfToken } from './client';
 import {
   adaptAccountBreakdownPage,
   adaptAnalytics,
@@ -18,21 +18,28 @@ import {
   type BackendDebt,
   type BackendMonthlyReview,
 } from './adapters';
+import { getDeviceTimezone } from '../utils/date';
 import type {
   Account,
+  AccountArchiveBlockers,
   AccountGroup,
   AnalyticsPeriod,
+  CategoryArchiveBlockers,
   DebtDirection,
   DebtOrigin,
   DebtPerson,
   ExpenseCategory,
+  FactorProof,
   LanguageCode,
   PaginatedResponse,
+  ListedPlan,
   RecurringFrequency,
   RecurringPlan,
   RecurringState,
   SessionResponse,
   Transaction,
+  TransactionPage,
+  WaitingPlansResponse,
   TransactionKind,
   TwoFactorSetupPayload,
   TwoFactorStatus,
@@ -42,9 +49,15 @@ import type {
 } from './types';
 import type { CurrencyCode } from '../utils/money';
 
+/** The server replaces the security token with the session, so the next save needs a new one. */
+async function renewingSession<Result>(request: Promise<Result>): Promise<Result> {
+  const result = await request;
+  clearCsrfToken();
+  return result;
+}
+
 export const authApi = {
   getSession: () => apiRequest<SessionResponse>('/api/v1/auth/session/', { cache: 'no-store' }),
-  getMe: () => apiRequest<UserProfile>('/api/v1/auth/me/'),
   register: (payload: {
     display_name: string;
     email: string;
@@ -71,8 +84,34 @@ export const authApi = {
     apiRequest<PaginatedResponse<UserSessionItem>>('/api/v1/auth/sessions/', {
       query: { page },
     }),
-  requestAccountDeletion: () =>
-    apiRequest<{ detail?: string }>('/api/v1/auth/account-deletion/request/', { method: 'POST' }),
+  changeName: (displayName: string) =>
+    apiRequest<UserProfile>('/api/v1/auth/name/', {
+      method: 'POST',
+      body: { display_name: displayName },
+    }),
+  changePassword: (payload: { current_password: string; new_password: string } & FactorProof) =>
+    renewingSession(
+      apiRequest<void>('/api/v1/auth/password/', { method: 'POST', body: payload })
+    ),
+  getPendingEmail: () =>
+    apiRequest<{ pending_email: string | null }>('/api/v1/auth/email-change/'),
+  requestEmailChange: (payload: { email: string; current_password: string } & FactorProof) =>
+    apiRequest<{ pending_email: string }>('/api/v1/auth/email-change/', {
+      method: 'POST',
+      body: payload,
+    }),
+  confirmEmailChange: (code: string) =>
+    apiRequest<UserProfile>('/api/v1/auth/email-change/confirm/', {
+      method: 'POST',
+      body: { code },
+    }),
+  cancelEmailChange: () =>
+    apiRequest<void>('/api/v1/auth/email-change/cancel/', { method: 'POST' }),
+  requestAccountDeletion: (payload: { current_password: string } & FactorProof) =>
+    apiRequest<{ detail?: string }>('/api/v1/auth/account-deletion/request/', {
+      method: 'POST',
+      body: payload,
+    }),
   confirmAccountDeletion: (code: string) =>
     apiRequest<void>('/api/v1/auth/account-deletion/confirm/', {
       method: 'POST',
@@ -80,8 +119,6 @@ export const authApi = {
     }),
 
   getTwoFactorStatus: () => apiRequest<TwoFactorStatus>('/api/v1/auth/2fa/'),
-  getTwoFactorLoginStatus: () =>
-    apiRequest<{ pending: boolean }>('/api/v1/auth/2fa/login/'),
   submitTwoFactorLogin: async (payload: { otp: string; recovery: boolean }) =>
     ({ user: await apiRequest<UserProfile>('/api/v1/auth/2fa/login/', {
       method: 'POST',
@@ -97,17 +134,23 @@ export const authApi = {
   cancelTwoFactorSetup: () =>
     apiRequest<void>('/api/v1/auth/2fa/setup/cancel/', { method: 'POST' }),
   enableTwoFactor: (otp: string) =>
-    apiRequest<{ recovery_codes: string[] }>('/api/v1/auth/2fa/enable/', {
-      method: 'POST',
-      body: { otp, recovery: false },
-    }),
-  disableTwoFactor: (payload: { password: string; otp: string; recovery: boolean }) =>
-    apiRequest<void>('/api/v1/auth/2fa/disable/', { method: 'POST', body: payload }),
-  regenerateRecoveryCodes: (payload: { password: string; otp: string; recovery: boolean }) =>
-    apiRequest<{ recovery_codes: string[] }>('/api/v1/auth/2fa/recovery-codes/', {
-      method: 'POST',
-      body: payload,
-    }),
+    renewingSession(
+      apiRequest<{ recovery_codes: string[] }>('/api/v1/auth/2fa/enable/', {
+        method: 'POST',
+        body: { otp, recovery: false },
+      })
+    ),
+  disableTwoFactor: (payload: { password: string } & FactorProof) =>
+    renewingSession(
+      apiRequest<void>('/api/v1/auth/2fa/disable/', { method: 'POST', body: payload })
+    ),
+  regenerateRecoveryCodes: (payload: { password: string } & FactorProof) =>
+    renewingSession(
+      apiRequest<{ recovery_codes: string[] }>('/api/v1/auth/2fa/recovery-codes/', {
+        method: 'POST',
+        body: payload,
+      })
+    ),
 
   requestPasswordReset: (email: string) =>
     apiRequest<void>('/api/v1/auth/password-reset/', { method: 'POST', body: { email } }),
@@ -150,6 +193,7 @@ export const accountsApi = {
     group: number | null;
     opening_iqd: string;
     opening_usd: string;
+    opening_date: string;
     timezone: string;
     target_iqd?: string | null;
     target_usd?: string | null;
@@ -162,6 +206,10 @@ export const accountsApi = {
       target_iqd?: string | null;
       target_usd?: string | null;
       target_version?: number;
+      opening_iqd?: string;
+      opening_usd?: string;
+      opening_date?: string;
+      timezone?: string;
     }
   ) => apiRequest<Account>(`/api/v1/accounts/${id}/`, { method: 'POST', body: payload }),
   archiveAccount: (id: number, archived: boolean) =>
@@ -169,37 +217,45 @@ export const accountsApi = {
       method: 'POST',
       body: { archived },
     }),
-  deleteAccount: (id: number) => apiRequest<void>(`/api/v1/accounts/${id}/delete/`, { method: 'POST' }),
+  getAccountArchiveBlockers: (id: number) =>
+    apiRequest<AccountArchiveBlockers>(`/api/v1/accounts/${id}/archive/`),
 
   initializeCategories: () =>
-    apiRequest<void>(
-      '/api/v1/expense-categories/initialize/',
-      { method: 'POST' }
-    ),
+    apiRequest<void>('/api/v1/expense-categories/initialize/', { method: 'POST' }),
   listCategories: (params?: { archived?: 'false' | 'true' | 'all'; page?: number; search?: string }) =>
     apiRequest<PaginatedResponse<ExpenseCategory>>('/api/v1/expense-categories/', {
       query: params,
     }),
   getCategory: (id: number) => apiRequest<ExpenseCategory>(`/api/v1/expense-categories/${id}/`),
-  createCategory: (payload: { name_en: string; name_ar: string }) =>
+  createCategory: (payload: { name_en: string; name_ar: string; icon: string }) =>
     apiRequest<ExpenseCategory>('/api/v1/expense-categories/', {
       method: 'POST',
       body: payload,
     }),
-  updateCategory: (id: number, payload: { name_en: string; name_ar: string }) =>
+  updateCategory: (id: number, payload: { name_en: string; name_ar: string; icon: string }) =>
     apiRequest<ExpenseCategory>(`/api/v1/expense-categories/${id}/`, {
       method: 'POST',
       body: payload,
     }),
+  getCategoryArchiveBlockers: (id: number) =>
+    apiRequest<CategoryArchiveBlockers>(`/api/v1/expense-categories/${id}/archive/`, {
+      query: { timezone: getDeviceTimezone() },
+    }),
   archiveCategory: (id: number, archived: boolean) =>
     apiRequest<ExpenseCategory>(`/api/v1/expense-categories/${id}/archive/`, {
       method: 'POST',
-      body: { archived },
+      body: { archived, timezone: getDeviceTimezone() },
     }),
 
   listDebtPeople: (params?: { page?: number; archived?: 'false' | 'true' | 'all'; search?: string }) =>
     apiRequest<PaginatedResponse<DebtPerson>>('/api/v1/debt-people/', { query: params }),
   getDebtPerson: (id: number) => apiRequest<DebtPerson>(`/api/v1/debt-people/${id}/`),
+  addDebtPerson: (name: string) =>
+    apiRequest<DebtPerson>('/api/v1/debt-people/', { method: 'POST', body: { name } }),
+  deleteDebtPerson: (id: number) =>
+    apiRequest<void>(`/api/v1/debt-people/${id}/delete/`, { method: 'POST', body: {} }),
+  renameDebtPerson: (id: number, name: string) =>
+    apiRequest<DebtPerson>(`/api/v1/debt-people/${id}/`, { method: 'POST', body: { name } }),
 };
 
 export interface TransactionInputPayload {
@@ -219,8 +275,7 @@ export interface TransactionInputPayload {
 export interface TransactionFilterQuery {
   account?: string | number;
   category?: string | number;
-  account_search?: string;
-  category_search?: string;
+  note_search?: string;
   kind?: string;
   currency?: '' | CurrencyCode;
   start?: string;
@@ -230,12 +285,11 @@ export interface TransactionFilterQuery {
 
 export const transactionsApi = {
   list: (query?: TransactionFilterQuery) =>
-    apiRequest<PaginatedResponse<Transaction>>('/api/v1/transactions/', { query }),
-  create: async (payload: TransactionInputPayload) => {
-    const request_id = await generateRequestId();
+    apiRequest<TransactionPage>('/api/v1/transactions/', { query }),
+  create: async (payload: TransactionInputPayload, requestId: string) => {
     return apiRequest<Transaction>('/api/v1/transactions/', {
       method: 'POST',
-      body: { ...payload, request_id },
+      body: { ...payload, request_id: requestId },
     });
   },
   update: (id: number, payload: TransactionInputPayload & { version: number }) =>
@@ -248,13 +302,18 @@ export const transactionsApi = {
       method: 'POST',
       body: { version },
     }),
+  /** Each undo takes the version the record had before it was deleted. */
+  undoDelete: (id: number, version: number) =>
+    apiRequest<Transaction>(`/api/v1/transactions/${id}/undo-delete/`, {
+      method: 'POST',
+      body: { version: version + 1 },
+    }),
   getExportCount: (query?: TransactionFilterQuery) =>
     apiRequest<{ count: number }>('/api/v1/transactions/export/count/', {
       query: {
         account: query?.account,
         category: query?.category,
-        account_search: query?.account_search,
-        category_search: query?.category_search,
+        note_search: query?.note_search,
         kind: query?.kind,
         currency: query?.currency,
         start: query?.start,
@@ -269,8 +328,7 @@ export const transactionsApi = {
     const params = new URLSearchParams();
     if (query.account) params.set('account', String(query.account));
     if (query.category) params.set('category', String(query.category));
-    if (query.account_search) params.set('account_search', query.account_search);
-    if (query.category_search) params.set('category_search', query.category_search);
+    if (query.note_search) params.set('note_search', query.note_search);
     if (query.kind) params.set('kind', query.kind);
     if (query.currency) params.set('currency', query.currency);
     if (query.start) params.set('start', query.start);
@@ -290,6 +348,7 @@ export interface DebtInputPayload {
   currency: CurrencyCode;
   amount: string;
   date: string;
+  due_date: string | null;
   note: string;
   timezone: string;
 }
@@ -309,14 +368,16 @@ export const debtsApi = {
     direction?: '' | DebtDirection;
     currency?: '' | CurrencyCode;
     status?: 'open' | 'settled' | 'all';
+    due_by?: string;
+    /** Keeps each person's debts together. */
+    by_person?: boolean;
     page?: number;
   }) => apiRequest<PaginatedResponse<BackendDebt>>('/api/v1/debts/', { query }).then(adaptDebtPage),
   get: (id: number) => apiRequest<BackendDebt>(`/api/v1/debts/${id}/`).then(adaptDebt),
-  create: async (payload: DebtInputPayload) => {
-    const request_id = await generateRequestId();
+  create: async (payload: DebtInputPayload, requestId: string) => {
     return apiRequest<BackendDebt>('/api/v1/debts/', {
       method: 'POST',
-      body: { ...payload, request_id },
+      body: { ...payload, request_id: requestId },
     }).then(adaptDebt);
   },
   update: (id: number, payload: Partial<DebtInputPayload> & { version: number }) =>
@@ -326,16 +387,20 @@ export const debtsApi = {
       method: 'POST',
       body: { version },
     }),
+  undoDelete: (id: number, version: number) =>
+    apiRequest<BackendDebt>(`/api/v1/debts/${id}/undo-delete/`, {
+      method: 'POST',
+      body: { version: version + 1 },
+    }).then(adaptDebt),
 
   listRepayments: (debtId: number, page = 1) =>
     apiRequest<PaginatedResponse<Transaction>>(`/api/v1/debts/${debtId}/repayments/`, {
       query: { page },
     }).then(adaptRepaymentPage),
-  createRepayment: async (debtId: number, payload: RepaymentInputPayload) => {
-    const request_id = await generateRequestId();
+  createRepayment: async (debtId: number, payload: RepaymentInputPayload, requestId: string) => {
     return apiRequest<Transaction>(`/api/v1/debts/${debtId}/repayments/`, {
       method: 'POST',
-      body: { ...payload, request_id },
+      body: { ...payload, request_id: requestId },
     }).then(adaptRepayment);
   },
   updateRepayment: (
@@ -352,6 +417,11 @@ export const debtsApi = {
       method: 'POST',
       body: { version },
     }),
+  undoDeleteRepayment: (debtId: number, entryId: number, version: number) =>
+    apiRequest<Transaction>(`/api/v1/debts/${debtId}/repayments/${entryId}/undo-delete/`, {
+      method: 'POST',
+      body: { version: version + 1 },
+    }).then(adaptRepayment),
 };
 
 export const budgetsApi = {
@@ -396,15 +466,17 @@ export interface RecurringInputPayload {
 }
 
 export const recurringApi = {
-  list: (params?: { state?: 'active' | 'paused' | 'stopped' | 'all'; page?: number; search?: string; account?: string; category?: string; frequency?: RecurringFrequency; kind?: 'income' | 'expense'; currency?: CurrencyCode }) =>
-    apiRequest<PaginatedResponse<RecurringPlan>>('/api/v1/recurring/', { query: params }),
-  create: async (payload: RecurringInputPayload) => {
-    const request_id = await generateRequestId();
+  list: (params: { timezone: string; state?: 'active' | 'paused' | 'stopped' | 'all'; page?: number; search?: string; account?: string; category?: string; frequency?: RecurringFrequency; kind?: 'income' | 'expense'; currency?: CurrencyCode }) =>
+    apiRequest<PaginatedResponse<ListedPlan>>('/api/v1/recurring/', { query: params }),
+  create: async (payload: RecurringInputPayload, requestId: string) => {
     return apiRequest<RecurringPlan>('/api/v1/recurring/', {
       method: 'POST',
-      body: { ...payload, request_id },
+      body: { ...payload, request_id: requestId },
     });
   },
+  get: (id: number) => apiRequest<RecurringPlan>(`/api/v1/recurring/${id}/`),
+  listWaiting: (timezone: string) =>
+    apiRequest<WaitingPlansResponse>('/api/v1/recurring/waiting/', { query: { timezone } }),
   update: (id: number, payload: RecurringInputPayload & { version: number }) =>
     apiRequest<RecurringPlan>(`/api/v1/recurring/${id}/`, {
       method: 'POST',
@@ -439,6 +511,14 @@ export const recurringApi = {
     payload: { version: number; scheduled_date: string; timezone: string }
   ) =>
     apiRequest<{ scheduled_date: string; skipped: boolean; transaction: number | null }>(`/api/v1/recurring/${id}/skip/`, {
+      method: 'POST',
+      body: payload,
+    }),
+  undoSkip: (
+    id: number,
+    payload: { version: number; scheduled_date: string; timezone: string }
+  ) =>
+    apiRequest<RecurringPlan>(`/api/v1/recurring/${id}/undo-skip/`, {
       method: 'POST',
       body: payload,
     }),

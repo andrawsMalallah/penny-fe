@@ -4,258 +4,427 @@
 @import "@fontsource/plus-jakarta-sans/latin-600.css";
 @import "@fontsource/plus-jakarta-sans/latin-700.css";
 @import "@fontsource/ibm-plex-sans-arabic/arabic-400.css";
-@import "@fontsource/ibm-plex-sans-arabic/latin-400.css";
 @import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
-@import "@fontsource/ibm-plex-sans-arabic/latin-500.css";
 @import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
-@import "@fontsource/ibm-plex-sans-arabic/latin-600.css";
 @import "@fontsource/ibm-plex-sans-arabic/arabic-700.css";
-@import "@fontsource/ibm-plex-sans-arabic/latin-700.css";
-@import "@fontsource/ibm-plex-mono/latin-400.css";
-@import "@fontsource/ibm-plex-mono/latin-500.css";
-@import "@fontsource/ibm-plex-mono/latin-600.css";
-@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Penny's colors. Screens use only these names (bg-page, text-muted, border-line...), so light
+ * and dark are decided here and nowhere else. Text on its background stays at 4.5:1 or more.
+ */
+@theme inline {
+  --font-sans: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --color-page: var(--penny-page);
+  --color-surface: var(--penny-surface);
+  --color-raised: var(--penny-raised);
+  --color-ink: var(--penny-ink);
+  --color-muted: var(--penny-muted);
+  --color-line: var(--penny-line);
+  --color-field-line: var(--penny-field-line);
+  --color-track: var(--penny-track);
+  --color-accent: var(--penny-accent);
+  --color-accent-strong: var(--penny-accent-strong);
+  --color-accent-ink: var(--penny-accent-ink);
+  --color-soft: var(--penny-soft);
+  --color-positive: var(--penny-positive);
+  --color-danger: var(--penny-danger);
+  --color-danger-strong: var(--penny-danger-strong);
+  --color-danger-ink: var(--penny-danger-ink);
+  --color-danger-soft: var(--penny-danger-soft);
+  --color-danger-line: var(--penny-danger-line);
+  --color-warn: var(--penny-warn);
+  --color-warn-soft: var(--penny-warn-soft);
+  --color-warn-line: var(--penny-warn-line);
+}
 
 @layer base {
+  /* How high things to press and fill in are; forms in dialogs always use these. */
   :root {
+    --penny-button-height: 44px;
+    --penny-field-height: 48px;
     color-scheme: light;
-    --font-sans: 'Plus Jakarta Sans', 'IBM Plex Sans Arabic', system-ui, -apple-system, sans-serif;
-    --font-arabic: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    --penny-page: #ffffff;
+    --penny-surface: #ffffff;
+    --penny-raised: #ffffff;
+    --penny-ink: #101412;
+    --penny-muted: #59635e;
+    --penny-line: #e1e6e3;
+    --penny-field-line: #c5cdc9;
+    --penny-track: #e8edea;
+    --penny-accent: #064e3b;
+    --penny-accent-strong: #03382a;
+    --penny-accent-ink: #ffffff;
+    --penny-soft: #eaf1ed;
+    --penny-positive: #04734f;
+    --penny-danger: #b42318;
+    --penny-danger-strong: #8f1a11;
+    --penny-danger-ink: #ffffff;
+    --penny-danger-soft: #fdf0ee;
+    --penny-danger-line: #efc3be;
+    --penny-warn: #8a4d08;
+    --penny-warn-soft: #fcf3e3;
+    --penny-warn-line: #e8cfa3;
+    --penny-chart-income: #064e3b;
+    --penny-chart-expense: #87918c;
+    --penny-shadow: rgb(16 40 30 / 0.22);
+    --penny-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%2359635e' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
 
   .dark {
     color-scheme: dark;
-    --color-slate-950: #020617;
-    --color-slate-900: #0f172a;
-    --color-slate-800: #1e293b;
-    --color-slate-700: #334155;
-    --color-slate-400: #94a3b8;
-    --color-slate-300: #cbd5e1;
-    --color-slate-200: #e2e8f0;
-    --color-slate-100: #f1f5f9;
-    --color-slate-50: #f8fafc;
-    --color-emerald-950: #022c22;
-    --color-emerald-900: #064e3b;
-    --color-emerald-600: #059669;
-    --color-emerald-500: #10b981;
-    --color-emerald-400: #34d399;
-    --color-emerald-300: #6ee7b7;
-    --color-emerald-200: #a7f3d0;
-    --color-red-950: #450a0a;
-    --color-red-900: #7f1d1d;
-    --color-red-600: #dc2626;
-    --color-red-500: #ef4444;
-    --color-red-400: #f87171;
-    --color-red-300: #fca5a5;
-    --color-red-200: #fecaca;
-    --color-amber-950: #451a03;
-    --color-amber-800: #92400e;
-    --color-amber-600: #d97706;
-    --color-amber-400: #fbbf24;
-    --color-amber-300: #fcd34d;
-    --color-amber-200: #fde68a;
-    --color-blue-400: #60a5fa;
+    --penny-page: #111313;
+    --penny-surface: #111313;
+    --penny-raised: #3a3f3d;
+    --penny-ink: #f1f3f2;
+    --penny-muted: #a3aba7;
+    --penny-line: #2a2e2c;
+    --penny-field-line: #414745;
+    --penny-track: #242827;
+    --penny-accent: #3fcf98;
+    --penny-accent-strong: #6fe0b4;
+    --penny-accent-ink: #04231a;
+    --penny-soft: #1a2c25;
+    --penny-positive: #5fd3a8;
+    --penny-danger: #ff938a;
+    --penny-danger-strong: #ffb3ac;
+    --penny-danger-ink: #350905;
+    --penny-danger-soft: #2c1a18;
+    --penny-danger-line: #5e332f;
+    --penny-warn: #f0b95c;
+    --penny-warn-soft: #2a2215;
+    --penny-warn-line: #5a4722;
+    --penny-chart-income: #3fcf98;
+    --penny-chart-expense: #747d79;
+    --penny-shadow: rgb(0 0 0 / 0.6);
+    --penny-select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%23a3aba7' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
-  }
-
-  html[lang="ar"] {
-    font-family: var(--font-arabic);
+    /* Pages with and without a scrollbar keep the same width. */
+    scrollbar-gutter: stable;
+    background: var(--penny-page);
+    color: var(--penny-ink);
+    accent-color: var(--penny-accent);
+    caret-color: var(--penny-accent);
+    scrollbar-color: var(--penny-field-line) transparent;
   }
 
   body {
     overflow-x: hidden;
+    line-height: 1.5;
   }
 
-  select:not([multiple]) {
-    appearance: none;
-    padding-inline-end: 2.25rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%2364758b' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-size: 1rem;
-    background-position: right 0.75rem center;
+  ::selection {
+    background: var(--penny-accent);
+    color: var(--penny-accent-ink);
   }
 
-  html[dir="rtl"] select:not([multiple]) {
-    background-position: left 0.75rem center;
+  ::placeholder {
+    color: var(--penny-muted);
+    opacity: 1;
   }
 
-  .dark select:not([multiple]) {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16' fill='none'%3E%3Cpath d='m4 6 4 4 4-4' stroke='%2394a3b8' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  button:not(:disabled),
+  select:not(:disabled),
+  summary {
+    cursor: pointer;
   }
 
-  input[type="date"] {
-    color-scheme: light;
+  button, a, input, select, textarea {
+    transition: background-color 160ms ease-out, border-color 160ms ease-out, color 160ms ease-out;
   }
 
-  .dark input[type="date"] {
-    color-scheme: dark;
-  }
-
-  .penny-bottom-nav {
-    box-shadow: 0 -8px 24px -12px rgb(2 6 23 / 0.28);
-  }
-
-  .penny-dialog {
-    animation: dialog-arrive 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
-    min-height: min(34rem, calc(100dvh - 1.5rem));
-  }
-
-  @media (min-width: 640px) {
-    .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
-      min-height: min(34rem, 92dvh);
-    }
-  }
-
-  @media (min-width: 768px) {
-    .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
-      min-height: min(34rem, calc(100dvh - 6rem));
-    }
-  }
-
-  @media (min-width: 1024px) {
-    .penny-transaction-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
-      min-height: min(35.5rem, calc(100dvh - 8rem));
-    }
-  }
-
-  .penny-modal-overlay {
-    animation: overlay-arrive 220ms ease-out both;
-  }
-
-  .penny-drawer {
-    animation: drawer-arrive 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  .penny-page {
-    animation: page-arrive 340ms cubic-bezier(0.16, 1, 0.3, 1) both;
-  }
-
-  .penny-content-enter {
-    animation: content-arrive 240ms ease-out both;
-  }
-
-  button, a, input, select {
-    transition: background-color 180ms ease, border-color 180ms ease, color 180ms ease, box-shadow 180ms ease;
-  }
-
-  .penny-skeleton {
-    background: linear-gradient(100deg, var(--color-slate-100), var(--color-slate-200), var(--color-slate-100));
-    background-size: 200% 100%;
-    animation: skeleton-sheen 1.8s ease-in-out infinite;
-  }
-
-  .dark .penny-skeleton {
-    background: linear-gradient(100deg, var(--color-slate-800), var(--color-slate-700), var(--color-slate-800));
-    background-size: 200% 100%;
-  }
-
-  .penny-loading-bar {
-    animation: loading-travel 1.4s ease-in-out infinite;
-  }
-
-  @keyframes page-arrive {
-    from { opacity: 0.25; transform: translateY(10px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  @keyframes content-arrive {
-    from { opacity: 0.45; transform: translateY(5px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  @keyframes overlay-arrive {
-    from { opacity: 0; }
-    to { opacity: 1; }
-  }
-
-  @keyframes skeleton-sheen {
-    from { background-position: 100% 0; }
-    to { background-position: -100% 0; }
-  }
-
-  @keyframes loading-travel {
-    from { transform: translateX(-100%); }
-    to { transform: translateX(300%); }
-  }
-
-  @keyframes dialog-arrive {
-    from { opacity: 0.35; transform: translateY(18px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  @keyframes drawer-arrive {
-    from { opacity: 0.8; transform: translateX(-12px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-
-  html[dir="rtl"] .penny-drawer {
-    animation-name: drawer-arrive-rtl;
-  }
-
-  @keyframes drawer-arrive-rtl {
-    from { opacity: 0.8; transform: translateX(12px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .font-mono-num {
-    font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* Accessible keyboard focus indicator */
   :focus-visible {
-    outline: 2px solid #059669;
+    outline: 2px solid var(--penny-accent);
     outline-offset: 2px;
-  }
-
-  /* Leave room for the focus outline between a field and its label. */
-  label[for].block {
-    margin-bottom: 0.75rem !important;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .penny-dialog, .penny-modal-overlay, .penny-drawer, .penny-page, .penny-content-enter, .penny-skeleton, .penny-loading-bar { animation: none; }
-    html {
-      scroll-behavior: auto;
-    }
-    *,
-    *::before,
-    *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
-    }
   }
 }
 
 @layer components {
+  /* ---------- One size on small screens ---------- */
+  /* Buttons, toggles, pills and fields on a page all match on phones and tablets. */
+  @media (width < 64rem) {
+    .penny-page {
+      --penny-button-height: 40px;
+      --penny-field-height: 40px;
+    }
+
+    .penny-page .penny-button {
+      padding-inline: 0.875rem;
+      font-size: 0.875rem;
+    }
+
+    .penny-page .penny-button-quiet {
+      padding-inline: 0.625rem;
+    }
+
+    /* The smaller look keeps 44px to press. */
+    .penny-page :is(.penny-button, .penny-pill, .penny-segments > button, .penny-page-tabs > button) {
+      position: relative;
+    }
+
+    .penny-page :is(.penny-button, .penny-pill)::after {
+      position: absolute;
+      inset: -3px 0;
+      content: "";
+    }
+
+    .penny-page :is(.penny-segments, .penny-page-tabs) > button::after {
+      position: absolute;
+      inset: -5px 0;
+      content: "";
+    }
+  }
+
+  /* ---------- Buttons ---------- */
+  .penny-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: var(--penny-button-height);
+    padding: 0.5rem 1.125rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .penny-button:disabled {
+    opacity: 0.5;
+  }
+
+  /* As high as the search box beside it. */
+  .penny-filter-button {
+    min-height: var(--penny-field-height);
+  }
+
+  .penny-button-primary {
+    background: var(--penny-accent);
+    color: var(--penny-accent-ink);
+  }
+
+  .penny-button-primary:hover:not(:disabled) {
+    background: var(--penny-accent-strong);
+  }
+
+  .penny-button-outline {
+    border-color: var(--penny-field-line);
+    color: var(--penny-accent);
+  }
+
+  .penny-button-outline:hover:not(:disabled),
+  .penny-button-quiet:hover:not(:disabled) {
+    background: var(--penny-soft);
+  }
+
+  .penny-button-danger {
+    background: var(--penny-danger);
+    color: var(--penny-danger-ink);
+  }
+
+  .penny-button-danger:hover:not(:disabled) {
+    background: var(--penny-danger-strong);
+  }
+
+  .penny-button-danger-outline {
+    border-color: var(--penny-danger-line);
+    color: var(--penny-danger);
+  }
+
+  .penny-button-danger-outline:hover:not(:disabled) {
+    background: var(--penny-danger-soft);
+  }
+
+  .penny-button-quiet {
+    padding-inline: 0.625rem;
+    color: var(--penny-accent);
+  }
+
+  .penny-icon-button {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 0.75rem;
+    color: var(--penny-muted);
+  }
+
+  .penny-icon-button:hover:not(:disabled) {
+    background: var(--penny-track);
+    color: var(--penny-ink);
+  }
+
+  .penny-icon-button:disabled {
+    opacity: 0.4;
+  }
+
+  .penny-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--penny-accent);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .penny-disclosure > summary {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border-radius: 0.5rem;
+    color: var(--penny-accent);
+    font-size: 0.9375rem;
+    font-weight: 600;
+  }
+
+  .penny-disclosure > summary::after {
+    width: 0.5rem;
+    height: 0.5rem;
+    margin-inline-start: 0.625rem;
+    border-inline-end: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    content: '';
+    transform: translateY(-2px) rotate(45deg);
+  }
+
+  html[dir="rtl"] .penny-disclosure > summary::after {
+    transform: translateY(-2px) rotate(-45deg);
+  }
+
+  .penny-disclosure > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  /* ---------- Fields ---------- */
+  .penny-label {
+    display: block;
+    margin-bottom: 0.5rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  /* 16px text on phones, because iPhones zoom the page into smaller fields. */
+  .penny-field {
+    display: block;
+    width: 100%;
+    min-height: var(--penny-field-height);
+    padding: 0.4375rem 0.875rem;
+    border: 1px solid var(--penny-field-line);
+    border-radius: 0.75rem;
+    background-color: var(--penny-surface);
+    color: var(--penny-ink);
+    font-size: 1rem;
+    text-align: start;
+  }
+
+  .penny-field:hover:not(:disabled) {
+    border-color: var(--penny-muted);
+  }
+
+  .penny-field[aria-invalid="true"] {
+    border-color: var(--penny-danger);
+  }
+
+  .penny-field:disabled {
+    background-color: var(--penny-track);
+    color: var(--penny-muted);
+  }
+
+  /* Room for the show button. The password keeps its own direction in Arabic. */
+  .penny-field.penny-password-input {
+    padding-inline-end: 3rem;
+    unicode-bidi: plaintext;
+  }
+
+  html[dir="rtl"] .penny-password-input {
+    text-align: right;
+  }
+
+  /* Edge adds a show button of its own. */
+  .penny-password-input::-ms-reveal {
+    display: none;
+  }
+
+  /* Two dates fit side by side on a phone. */
+  input[type="date"].penny-field {
+    padding-inline: 0.625rem;
+  }
+
+  select.penny-field {
+    appearance: none;
+    padding-inline-end: 2.5rem;
+    background-image: var(--penny-select-arrow);
+    background-repeat: no-repeat;
+    background-size: 1rem;
+    background-position: right 0.875rem center;
+  }
+
+  html[dir="rtl"] select.penny-field {
+    background-position: left 0.875rem center;
+  }
+
+  .penny-field-message {
+    margin-top: 0.375rem;
+    font-size: 0.8125rem;
+    color: var(--penny-muted);
+  }
+
+  .penny-field-message[data-error="true"] {
+    color: var(--penny-danger);
+  }
+
+  /* ---------- Choices ---------- */
+  .penny-segments,
   .penny-page-tabs {
     display: flex;
     width: 100%;
-    align-items: center;
-    gap: 0.25rem;
-    padding: 0.25rem;
-    border-radius: 0.5rem;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 0.75rem;
+    background: var(--penny-track);
   }
 
+  .penny-segments > button,
   .penny-page-tabs > button {
+    /* Equal widths, unless a word needs more room than its share. */
     flex: 1 1 0%;
-    min-width: 0;
+    min-width: min-content;
+    /* The track around the buttons adds 3px on each side. */
+    min-height: calc(var(--penny-field-height) - 6px);
+    padding: 0.25rem 0.375rem;
+    border-radius: 0.5625rem;
+    color: var(--penny-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.2;
     text-align: center;
-    overflow-wrap: anywhere;
+  }
+
+  /* The four entry kinds side by side on the narrowest phones. */
+  @media (max-width: 359px) {
+    .penny-segments > button {
+      padding-inline: 0.125rem;
+      font-size: 0.8125rem;
+    }
+  }
+
+  .penny-segments > button:hover,
+  .penny-page-tabs > button:hover {
+    color: var(--penny-ink);
+  }
+
+  .penny-segments > button[aria-pressed="true"],
+  .penny-page-tabs > button[aria-pressed="true"] {
+    background: var(--penny-raised);
+    color: var(--penny-ink);
   }
 
   @media (min-width: 1024px) {
@@ -266,14 +435,702 @@
 
     .penny-page-tabs > button {
       flex: none;
-      overflow-wrap: normal;
+      padding-inline: 1rem;
       white-space: nowrap;
     }
   }
+
+  .penny-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  /* One line that scrolls sideways, reaching the screen edges on phones. */
+  .penny-pills-scroll {
+    flex-wrap: nowrap;
+    margin-inline: -1rem;
+    padding: 0.25rem 1rem;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .penny-pills-scroll > .penny-pill {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  @media (width >= 64rem) {
+    .penny-pills-scroll {
+      flex-wrap: wrap;
+      margin-inline: 0;
+      padding-inline: 0;
+    }
+  }
+
+  .penny-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    max-width: 100%;
+    min-height: var(--penny-button-height);
+    padding: 0.375rem 1rem;
+    border: 1px solid var(--penny-field-line);
+    border-radius: 1.375rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+    text-align: start;
+  }
+
+  .penny-pill:hover {
+    background: var(--penny-soft);
+  }
+
+  .penny-pill[aria-pressed="true"] {
+    border-color: var(--penny-accent);
+    background: var(--penny-accent);
+    color: var(--penny-accent-ink);
+  }
+
+  /* ---------- Lists: thin lines, no boxes ---------- */
+  .penny-rows > * + * {
+    border-top: 1px solid var(--penny-line);
+  }
+
+  .penny-row {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 60px;
+    padding-block: 0.625rem;
+    text-align: start;
+  }
+
+  button.penny-row,
+  a.penny-row {
+    border-radius: 0.5rem;
+  }
+
+  /* The row the user came for. Its color reaches a little past the text on both sides. */
+  .penny-row-highlighted {
+    margin-inline: -0.5rem;
+    padding-inline: 0.5rem;
+    border-radius: 0.5rem;
+    background: var(--penny-soft);
+  }
+
+  /* The color already sets it apart, and a line would bend around its corners. */
+  .penny-rows > .penny-row-highlighted,
+  .penny-rows > .penny-row-highlighted + * {
+    border-top-color: transparent;
+  }
+
+  button.penny-row:hover .penny-row-title,
+  a.penny-row:hover .penny-row-title {
+    color: var(--penny-accent);
+  }
+
+  .penny-row-title {
+    display: block;
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .penny-row-detail {
+    display: block;
+    color: var(--penny-muted);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+  }
+
+  .penny-row-end {
+    flex: none;
+    max-width: 55%;
+    font-weight: 600;
+    text-align: end;
+  }
+
+  /* What a row is about: an icon, or the first letter of a category without one. */
+  .penny-mark {
+    display: grid;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    place-items: center;
+    color: var(--penny-muted);
+  }
+
+  .penny-mark[data-letter="true"] {
+    border: 1px solid var(--penny-field-line);
+    border-radius: 50%;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  /* On the narrowest phones, so that two buttons fit on one line, also beside a date. */
+  @media (width < 22.5rem) {
+    .penny-dialog .penny-button:not(.penny-button-quiet) {
+      padding-inline: 0.5625rem;
+    }
+  }
+
+  /* Categories or accounts in one line that scrolls sideways, reaching the edges around it. */
+  .penny-choice-row {
+    display: flex;
+    /* Close together, so part of the next one shows that there is more. */
+    gap: 0.125rem;
+    margin-inline: -1.25rem;
+    padding: 0.25rem 1.25rem;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    animation: penny-fade 220ms ease-out;
+  }
+
+  /* A mouse cannot swipe, so it gets a scrollbar to drag. */
+  @media (hover: hover) and (pointer: fine) {
+    .penny-choice-row {
+      scrollbar-width: thin;
+    }
+  }
+
+  .penny-choice-row-pills {
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  /* A long name takes a second line, so part of the next pill still shows. */
+  .penny-choice-row-pills > .penny-pill {
+    flex: none;
+    max-width: 80%;
+  }
+
+  .penny-choice-tile {
+    display: flex;
+    /* Wide enough for a long word such as Entertainment on one line. */
+    flex: 0 0 5.75rem;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.25rem;
+    /* Room for a name on two lines, so the row is as high while it loads. */
+    min-height: 80px;
+    padding: 0.5rem 0.125rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .penny-choice-tile > span:last-child {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .penny-choice-tile:hover {
+    background: var(--penny-track);
+  }
+
+  .penny-choice-tile[aria-pressed="true"] {
+    border-color: var(--penny-accent);
+    background: var(--penny-soft);
+  }
+
+  .penny-choice-tile[aria-pressed="true"] .penny-mark {
+    border-color: var(--penny-accent);
+    color: var(--penny-accent);
+  }
+
+  .penny-icon-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    gap: 0.375rem;
+  }
+
+  .penny-icon-grid[hidden] {
+    display: none;
+  }
+
+  .penny-icon-grid > button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    color: var(--penny-muted);
+  }
+
+  .penny-icon-grid > button:hover {
+    background: var(--penny-track);
+  }
+
+  .penny-icon-grid > button[aria-pressed="true"] {
+    border-color: var(--penny-accent);
+    background: var(--penny-soft);
+    color: var(--penny-accent);
+  }
+
+  .penny-section-title {
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+
+  /* The name above an account group's accounts or a person's debts. */
+  .penny-group-heading {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    border-bottom: 1px solid var(--penny-line);
+    font-size: 1.0625rem;
+    font-weight: 700;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+  }
+
+  .penny-day-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-bottom: 0.375rem;
+    border-bottom: 1px solid var(--penny-line);
+    color: var(--penny-muted);
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+
+  /* Amounts read left to right in both languages, with digits that line up. */
+  .penny-amount {
+    display: inline-block;
+    direction: ltr;
+    unicode-bidi: isolate;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    word-spacing: 0.08em;
+  }
+
+  .penny-balance {
+    font-size: clamp(1.875rem, 10vw, 2.5rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+  }
+
+  /* Named figures between two lines: two side by side on phones, one row on computers. */
+  .penny-figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 45%), 1fr));
+    gap: 0.875rem 1rem;
+    padding-block: 0.875rem;
+    border-block: 1px solid var(--penny-line);
+  }
+
+  /*
+   * Overview and Analytics: a line between all sections, with the same space above and below it.
+   * Titles and list rows already hold some of that space, so their sections add the rest.
+   */
+  .penny-divided {
+    --section-space: 1.5rem;
+    --space-in-rows: 0.625rem;
+    --space-to-line: calc(var(--section-space) - var(--space-in-rows));
+  }
+
+  .penny-divided,
+  .penny-divided-columns,
+  .penny-divided-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    row-gap: var(--space-to-line);
+  }
+
+  @media (min-width: 64rem) {
+    .penny-divided-columns {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: 3rem;
+    }
+  }
+
+  .penny-divided-section {
+    padding-top: var(--space-to-line);
+    border-top: 1px solid var(--penny-line);
+  }
+
+  /* Lines here only separate sections, so the rows and figures inside them have none. */
+  .penny-divided .penny-rows > * + * {
+    border-top: 0;
+  }
+
+  .penny-divided .penny-figures {
+    padding-block: var(--space-in-rows);
+    border-block: 0;
+  }
+
+  /* On Overview a line also separates the total from the figures under it. */
+  .penny-overview .penny-figures {
+    margin-top: var(--section-space);
+    padding-top: var(--section-space);
+    border-top: 1px solid var(--penny-line);
+  }
+
+  .penny-meter {
+    display: block;
+    height: 8px;
+    overflow: hidden;
+    border-radius: 4px;
+    background: var(--penny-track);
+  }
+
+  .penny-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: 4px;
+    background: var(--penny-accent);
+  }
+
+  .penny-meter[data-tone="warn"] > span {
+    background: var(--penny-warn);
+  }
+
+  .penny-meter[data-tone="danger"] > span {
+    background: var(--penny-danger);
+  }
+
+  .penny-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.0625rem 0.5rem;
+    border: 1px solid var(--penny-field-line);
+    border-radius: 0.5rem;
+    color: var(--penny-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  /* ---------- Charts ---------- */
+  .penny-chart {
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    height: 11rem;
+    margin-top: 0.875rem;
+  }
+
+  /* The whole column is the touch target, not only its bars. */
+  .penny-chart-month {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border-radius: 0.5rem 0.5rem 0 0;
+  }
+
+  .penny-chart-month[aria-pressed="true"] {
+    background: var(--penny-soft);
+  }
+
+  .penny-chart-bars {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 2px;
+    min-height: 0;
+    padding: 0.5rem 0.25rem 0;
+    border-bottom: 1px solid var(--penny-field-line);
+  }
+
+  .penny-chart-bars > span {
+    flex: 0 1 1rem;
+    border-radius: 4px 4px 0 0;
+  }
+
+  .penny-chart-bars > [data-series="income"],
+  .penny-chart-key[data-series="income"]::before {
+    background: var(--penny-chart-income);
+  }
+
+  .penny-chart-bars > [data-series="expense"],
+  .penny-chart-key[data-series="expense"]::before {
+    background: var(--penny-chart-expense);
+  }
+
+  .penny-chart-label {
+    padding-block: 0.375rem;
+    overflow: hidden;
+    color: var(--penny-muted);
+    font-size: 0.75rem;
+    text-align: center;
+  }
+
+  .penny-chart-month[aria-pressed="true"] .penny-chart-label {
+    color: var(--penny-ink);
+    font-weight: 600;
+  }
+
+  .penny-chart-key {
+    display: flex;
+    align-items: center;
+    gap: 0.4375rem;
+    color: var(--penny-muted);
+    font-size: 0.875rem;
+  }
+
+  .penny-chart-key::before {
+    width: 0.625rem;
+    height: 0.625rem;
+    border-radius: 0.1875rem;
+    content: '';
+  }
+
+  .penny-table {
+    width: 100%;
+    font-size: 0.875rem;
+  }
+
+  .penny-table :is(th, td) {
+    padding: 0.5rem 0;
+    border-bottom: 1px solid var(--penny-line);
+    font-weight: 400;
+    text-align: end;
+  }
+
+  .penny-table :is(th, td) + :is(th, td) {
+    padding-inline-start: 0.75rem;
+  }
+
+  .penny-table :is(th, td):first-child {
+    text-align: start;
+  }
+
+  .penny-table thead th {
+    color: var(--penny-muted);
+  }
+
+  /* ---------- Navigation ---------- */
+  .penny-bottom-nav {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    padding: 0.375rem 0.375rem calc(0.375rem + env(safe-area-inset-bottom));
+    border-top: 1px solid var(--penny-line);
+    background: var(--penny-page);
+  }
+
+  .penny-bottom-nav > button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.1875rem;
+    min-width: 0;
+    min-height: 52px;
+    border-radius: 0.75rem;
+    color: var(--penny-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .penny-bottom-nav > button[aria-current="page"] {
+    color: var(--penny-accent);
+  }
+
+  .penny-new-entry-button {
+    display: grid;
+    width: 52px;
+    height: 52px;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--penny-accent);
+    color: var(--penny-accent-ink);
+  }
+
+  .penny-side-link {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    width: 100%;
+    min-height: 44px;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.75rem;
+    color: var(--penny-muted);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    text-align: start;
+  }
+
+  /* Keeps the background of a link under the pointer clear of the open page's link. */
+  .penny-side-link + .penny-side-link {
+    margin-top: 0.375rem;
+  }
+
+  /* On a short laptop screen the whole menu still fits without scrolling. */
+  @media (max-height: 42.5rem) {
+    .penny-side-link {
+      min-height: 40px;
+    }
+  }
+
+  .penny-side-link:hover {
+    background: var(--penny-track);
+    color: var(--penny-ink);
+  }
+
+  .penny-side-link[aria-current="page"] {
+    background: var(--penny-soft);
+    color: var(--penny-accent);
+  }
+
+  /* ---------- Notice of what was just done ---------- */
+  /* Above the mobile bar (z-30) but below open dialogs (z-50). */
+  .penny-action-notice {
+    position: fixed;
+    z-index: 40;
+    inset-inline: 0.75rem;
+    bottom: calc(64px + env(safe-area-inset-bottom) + 0.75rem);
+    max-width: 32rem;
+    margin-inline: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding-block: 0.25rem;
+    padding-inline: 1rem 0.25rem;
+    border-radius: 0.875rem;
+    background: var(--penny-ink);
+    color: var(--penny-page);
+    box-shadow: 0 12px 32px -12px var(--penny-shadow);
+    animation: penny-arrive 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .penny-action-notice button {
+    color: inherit;
+  }
+
+  @media (min-width: 1024px) {
+    .penny-action-notice {
+      bottom: 1.5rem;
+    }
+  }
+
+  /* ---------- Dialogs ---------- */
+  .penny-modal-overlay {
+    --penny-dialog-space-above: 0.75rem;
+    padding: var(--penny-dialog-space-above) 0.75rem 0.75rem;
+    background: rgb(8 14 12 / 0.55);
+    transition: padding-bottom 200ms ease-out;
+    animation: penny-fade 180ms ease-out both;
+  }
+
+  @media (min-width: 768px) {
+    .penny-modal-overlay {
+      --penny-dialog-space-above: 3rem;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .penny-modal-overlay {
+      --penny-dialog-space-above: 4rem;
+    }
+  }
+
+  /* A long dialog ends above the notice instead of running under it. */
+  .penny-modal-overlay:has(.penny-action-notice) {
+    --penny-dialog-space-below: calc(64px + env(safe-area-inset-bottom) + 4.75rem);
+    padding-bottom: var(--penny-dialog-space-below);
+  }
+
+  @media (min-width: 1024px) {
+    .penny-modal-overlay:has(.penny-action-notice) {
+      --penny-dialog-space-below: 5.5rem;
+    }
+  }
+
+  .penny-dialog {
+    max-height: calc(
+      100dvh - var(--penny-dialog-space-above)
+      - var(--penny-dialog-space-below, var(--penny-dialog-space-above))
+    );
+    border: 1px solid var(--penny-line);
+    border-radius: 1.125rem;
+    background: var(--penny-surface);
+    box-shadow: 0 24px 60px -20px var(--penny-shadow);
+    animation: penny-arrive 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  /* An open record list needs room inside a short dialog. */
+  @media (min-width: 640px) {
+    .penny-dialog:has([aria-haspopup="listbox"][aria-expanded="true"]) {
+      min-height: min(30rem, calc(100dvh - 8rem));
+    }
+  }
+
+  .penny-page {
+    animation: penny-arrive 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
+  .penny-skeleton {
+    border-radius: 0.375rem;
+    background: var(--penny-track);
+    animation: penny-pulse 1.6s ease-in-out infinite;
+  }
+
+  .penny-skeleton-mark {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+  }
+
+  .penny-skeleton-pill {
+    flex: none;
+    height: var(--penny-button-height);
+    border-radius: 1.375rem;
+  }
+
+  /* Rows that are loading again stay readable but look unfinished. */
+  .penny-reloading {
+    opacity: 0.6;
+    transition: opacity 160ms ease-out 200ms;
+  }
+
+  .penny-loading-bar {
+    animation: penny-travel 1.4s ease-in-out infinite;
+  }
 }
 
-@layer utilities {
-  select:not([multiple]) {
-    padding-inline-end: 2.25rem;
+@keyframes penny-arrive {
+  from { opacity: 0.4; transform: translateY(8px); }
+}
+
+@keyframes penny-fade {
+  from { opacity: 0; }
+}
+
+@keyframes penny-pulse {
+  50% { opacity: 0.5; }
+}
+
+@keyframes penny-travel {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(300%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
   }
 }

@@ -50,7 +50,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } else {
       root.classList.remove('dark');
     }
-    if (themeColor) themeColor.content = resolvedTheme === 'dark' ? '#0f172a' : '#ffffff';
+    // The phone's status bar continues the page, so these match --penny-page in index.css.
+    if (themeColor) themeColor.content = resolvedTheme === 'dark' ? '#111313' : '#ffffff';
     if (colorScheme) colorScheme.content = resolvedTheme;
   }, [resolvedTheme]);
 

@@ -1,67 +1,65 @@
 import React from 'react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { useI18n } from '../../i18n/useI18n';
+import { IconButton } from './Button';
 
 interface PageHeaderProps {
   title: string;
-  subtitle?: string;
+  /** Shows an arrow, for pages opened from another one. */
+  onBack?: () => void;
   actions?: React.ReactNode;
-  actionsClassName?: string;
 }
 
-export function PageHeader({ title, subtitle, actions, actionsClassName = '' }: PageHeaderProps) {
+export function PageHeader({ title, onBack, actions }: PageHeaderProps) {
+  const { t, dir } = useI18n();
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-5 border-b border-slate-200 dark:border-slate-800">
-      <div className="min-w-0">
-        <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-slate-50 text-balance">
+    // An opened record can have a long name, which wraps so that its button stays beside it.
+    <div className={`flex items-center justify-between gap-x-4 gap-y-2 min-h-[48px] ${onBack ? '' : 'flex-wrap'}`}>
+      <div className="flex items-center gap-1 min-w-0">
+        {onBack && (
+          <IconButton
+            icon={dir === 'rtl' ? ArrowRight : ArrowLeft}
+            label={t.common.back}
+            onClick={onBack}
+            className="-ms-3"
+          />
+        )}
+        <h1 className="text-2xl lg:text-[1.75rem] font-bold tracking-tight leading-tight text-balance break-words min-w-0">
           {title}
         </h1>
-        {subtitle && (
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
-            {subtitle}
-          </p>
-        )}
       </div>
-      {actions && (
-        <div className={`flex flex-wrap items-center gap-2.5 w-full sm:w-auto shrink-0 ${actionsClassName}`}>{actions}</div>
-      )}
+      {actions && <div className="flex flex-wrap items-center gap-2 shrink-0">{actions}</div>}
     </div>
   );
 }
 
 interface EmptyStateProps {
   title: string;
-  description?: string;
   action?: React.ReactNode;
 }
 
-export function EmptyState({ title, description, action }: EmptyStateProps) {
+export function EmptyState({ title, action }: EmptyStateProps) {
   return (
-    <div className="penny-content-enter rounded-xl border border-dashed border-slate-300 dark:border-slate-700 bg-white/60 dark:bg-slate-900/40 px-6 py-10 text-center">
-      <p className="text-base font-medium text-slate-900 dark:text-slate-100">{title}</p>
-      {description && (
-        <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-400 max-w-md mx-auto">
-          {description}
-        </p>
-      )}
+    <div className="py-5 text-center">
+      <p className="font-semibold">{title}</p>
       {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );
 }
 
+/** Holds the place of a list that is loading, in the shape of its rows. */
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
   const { t } = useI18n();
   return (
-    <div className="penny-content-enter space-y-3" role="status" aria-label={t.common.loading} aria-busy="true">
-      <span className="sr-only">{t.common.loading}</span>
-      <div aria-hidden="true" className="space-y-3">
+    <div role="status" aria-label={t.common.loading} aria-busy="true">
+      <div aria-hidden="true" className="penny-rows">
         {Array.from({ length: rows }).map((_, index) => (
-          <div key={index} className="flex items-center gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
-            <div className="penny-skeleton h-10 w-10 shrink-0 rounded-lg" />
-            <div className="min-w-0 flex-1 space-y-2.5">
-              <div className={`penny-skeleton h-3 rounded ${index % 2 === 0 ? 'w-2/5' : 'w-3/5'}`} />
-              <div className="penny-skeleton h-2.5 w-3/4 rounded" />
+          <div key={index} className="penny-row">
+            <div className="flex-1 space-y-2">
+              <div className={`penny-skeleton h-3.5 ${index % 2 === 0 ? 'w-2/5' : 'w-3/5'}`} />
+              <div className="penny-skeleton h-3 w-1/4" />
             </div>
-            <div className="penny-skeleton h-4 w-12 shrink-0 rounded" />
+            <div className="penny-skeleton h-3.5 w-20" />
           </div>
         ))}
       </div>

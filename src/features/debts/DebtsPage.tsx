@@ -1,636 +1,293 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ArrowRight, ArrowLeft, Plus, Users } from 'lucide-react';
-import { ApiError } from '../../api/client';
-import { accountsApi, debtsApi } from '../../api/endpoints';
-import type {
-  Account,
-  Debt,
-  DebtDirection,
-  DebtOrigin,
-  DebtPerson,
-  PaginatedResponse,
-} from '../../api/types';
-import { useAuth } from '../../context/AuthContext';
-import { useI18n } from '../../i18n/useI18n';
-import { formatDisplayDate, getDeviceTimezone, todayYMD } from '../../utils/date';
-import type { CurrencyCode } from '../../utils/money';
-import { PageHeader, EmptyState, LoadingRows } from '../../components/ui/PageHeader';
-import { ErrorAlert } from '../../components/ui/ErrorAlert';
+import { useState } from 'react';
+import { Pencil, Trash2 } from 'lucide-react';
+import { accountsApi, analyticsApi, debtsApi } from '../../api/endpoints';
+import type { Debt, DebtDirection } from '../../api/types';
+import { ArchivedLock } from '../../components/ui/ArchivedLock';
+import { Button } from '../../components/ui/Button';
 import { CurrencyAmount } from '../../components/ui/CurrencyAmount';
-import { Pagination } from '../../components/ui/Pagination';
+import { Figure } from '../../components/ui/Figure';
+import { FilterChips, type FilterChip } from '../../components/ui/FilterChips';
+import { FilterButton, FilterSheet } from '../../components/ui/FilterSheet';
+import { FieldShell } from '../../components/ui/FormField';
+import { ListRow } from '../../components/ui/ListRow';
+import { LoadedContent } from '../../components/ui/LoadedContent';
+import { MoneyPair } from '../../components/ui/MoneyPair';
+import { EmptyState, PageHeader } from '../../components/ui/PageHeader';
+import { RowActions } from '../../components/ui/RowActions';
+import { SearchField } from '../../components/ui/SearchField';
 import { SearchableSelect } from '../../components/ui/SearchableSelect';
-import { Modal } from '../../components/ui/Modal';
+import { Segments } from '../../components/ui/Segments';
+import { useI18n } from '../../i18n/useI18n';
+import { formatDisplayDate, getDeviceTimezone } from '../../utils/date';
+import { joinDetails } from '../../utils/joinDetails';
+import { compareDecimals, formatMoney, type CurrencyCode } from '../../utils/money';
+import { isLockedRecord } from '../../utils/moneyRecords';
+import { useDebounced } from '../../utils/useDebounced';
+import { loadAllPages } from '../../utils/loadPages';
+import { useLoaded } from '../../utils/useLoaded';
+import { DebtDialog } from './DebtDialog';
+import { DeleteDebtDialog } from './DeleteDebtDialog';
+import { DueDateLabel } from './DueDateLabel';
+import { PeopleList } from './PeopleList';
+import { groupByPerson } from './personGroups';
+
+type StatusFilter = 'open' | 'settled' | 'all';
+interface DebtFilters {
+  direction: '' | DebtDirection;
+  currency: '' | CurrencyCode;
+  person: string;
+}
+const NO_FILTERS: DebtFilters = { direction: '', currency: '', person: '' };
 
 interface DebtsPageProps {
   onOpenDebt: (id: number) => void;
+  /** Changes when an entry is saved from the New Entry button, so the page loads again. */
+  refreshTrigger: number;
 }
 
-export function DebtsPage({ onOpenDebt }: DebtsPageProps) {
-  const { t, language, dir, format } = useI18n();
-  const { settings } = useAuth();
-
+export function DebtsPage({ onOpenDebt, refreshTrigger }: DebtsPageProps) {
+  const { t, language } = useI18n();
   const [tab, setTab] = useState<'debts' | 'people'>('debts');
-  const [direction, setDirection] = useState<'' | DebtDirection>('');
-  const [currency, setCurrency] = useState<'' | CurrencyCode>('');
-  const [status, setStatus] = useState<'open' | 'settled' | 'all'>('open');
-  const [personFilter, setPersonFilter] = useState('');
-  const [peopleSearch, setPeopleSearch] = useState('');
-  const [debouncedPeopleSearch, setDebouncedPeopleSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState<StatusFilter>('open');
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const [searchText, setSearchText] = useState('');
+  const search = useDebounced(searchText.trim());
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // A new debt is edited as null; undefined means that the dialog is closed.
+  const [editedDebt, setEditedDebt] = useState<Debt | null | undefined>();
+  const [debtToDelete, setDebtToDelete] = useState<Debt | null>(null);
 
-  const [debtsRes, setDebtsRes] = useState<PaginatedResponse<Debt> | null>(null);
-  const [peopleRes, setPeopleRes] = useState<PaginatedResponse<DebtPerson> | null>(null);
-  const [allPeople, setAllPeople] = useState<DebtPerson[]>([]);
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
+  const position = useLoaded(
+    async () => (await analyticsApi.getSummary({
+      period: 'this_month', timezone: getDeviceTimezone(),
+    })).position,
+    String(refreshTrigger)
+  );
+  const debts = useLoaded(
+    () => loadAllPages((page) => debtsApi.list({
+      person: filters.person || undefined,
+      person_search: search || undefined,
+      direction: filters.direction || undefined,
+      currency: filters.currency || undefined,
+      status,
+      by_person: true,
+      page,
+    })),
+    JSON.stringify([filters, search, status, refreshTrigger])
+  );
+  const personName = useLoaded(
+    async () => (filters.person ? (await accountsApi.getDebtPerson(Number(filters.person))).name : null),
+    filters.person
+  );
+  const reload = async () => {
+    await Promise.all([debts.reload(), position.reload()]);
+  };
 
-  // Create debt modal
-  const [createOpen, setCreateOpen] = useState(false);
-  const [personMode, setPersonMode] = useState<'existing' | 'new'>('new');
-  const [selectedPersonId, setSelectedPersonId] = useState('');
-  const [newPersonName, setNewPersonName] = useState('');
-  const [newDirection, setNewDirection] = useState<DebtDirection>('owed_to_me');
-  const [newOrigin, setNewOrigin] = useState<DebtOrigin>('movement');
-  const [newAccountId, setNewAccountId] = useState('');
-  const [newCurrency, setNewCurrency] = useState<CurrencyCode>('IQD');
-  const [newAmount, setNewAmount] = useState('');
-  const [newDate, setNewDate] = useState(() => todayYMD());
-  const [newNote, setNewNote] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<unknown>(null);
+  const change = (changes: Partial<DebtFilters>) =>
+    setFilters((current) => ({ ...current, ...changes }));
+  const chips: FilterChip[] = [];
+  if (filters.direction) {
+    chips.push({
+      key: 'direction', label: t.debts.directions[filters.direction],
+      onRemove: () => change({ direction: '' }),
+    });
+  }
+  if (filters.currency) {
+    chips.push({ key: 'currency', label: filters.currency, onRemove: () => change({ currency: '' }) });
+  }
+  if (filters.person) {
+    chips.push({
+      key: 'person', label: personName.data ?? t.debts.person,
+      onRemove: () => change({ person: '' }),
+    });
+  }
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedPeopleSearch(peopleSearch.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [peopleSearch]);
-
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [peopleList, accs] = await Promise.all([
-        accountsApi.listDebtPeople({ archived: 'all', page: 1 }).then((response) => response.results),
-        accountsApi.listAccounts({ archived: 'false', page: 1 }).then((response) => response.results),
-      ]);
-      setAllPeople(peopleList);
-      setAccounts(accs);
-
-      if (tab === 'debts') {
-        const res = await debtsApi.list({
-          person: personFilter || undefined,
-          direction: direction || undefined,
-          currency: currency || undefined,
-          status,
-          page,
-        });
-        setDebtsRes(res);
-      } else {
-        const res = await accountsApi.listDebtPeople({ search: debouncedPeopleSearch || undefined, page });
-        setPeopleRes(res);
+  const debtRow = (debt: Debt) => (
+    <ListRow
+      key={debt.id}
+      title={t.debts.directions[debt.direction]}
+      detail={joinDetails([
+        debt.status === 'settled' && t.debts.statusSettled,
+        (debt.status === 'settled' || !debt.due_date) && formatDisplayDate(debt.date, language),
+        debt.note,
+      ])}
+      end={
+        <>
+          <CurrencyAmount
+            amount={debt.status === 'settled' ? debt.amount : debt.remaining}
+            currency={debt.currency}
+          />
+          {debt.status === 'open' && compareDecimals(debt.total_repaid, '0') > 0 && (
+            <span className="block text-sm font-normal text-muted">
+              / <CurrencyAmount amount={debt.amount} currency={debt.currency} />
+            </span>
+          )}
+        </>
       }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setLoading(false);
-    }
-  }, [tab, personFilter, debouncedPeopleSearch, direction, currency, status, page]);
-
-  useEffect(() => {
-    void loadData();
-  }, [loadData]);
-
-  const openCreateModal = () => {
-    setCreateError(null);
-    setPersonMode(allPeople.length > 0 ? 'existing' : 'new');
-    setSelectedPersonId(allPeople.length > 0 ? String(allPeople[0].id) : '');
-    setNewPersonName('');
-    setNewDirection('owed_to_me');
-    setNewOrigin('movement');
-    setNewAccountId(
-      settings?.default_account
-        ? String(settings.default_account)
-        : accounts.length > 0
-          ? String(accounts[0].id)
-          : ''
-    );
-    setNewCurrency(settings?.default_currency === 'USD' ? 'USD' : 'IQD');
-    setNewAmount('');
-    setNewDate(todayYMD());
-    setNewNote('');
-    setCreateOpen(true);
-  };
-
-  const handleCreateDebt = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreateError(null);
-    setCreating(true);
-    try {
-      await debtsApi.create({
-        person: personMode === 'existing' && selectedPersonId ? Number(selectedPersonId) : undefined,
-        person_name: personMode === 'new' ? newPersonName.trim() : undefined,
-        direction: newDirection,
-        origin: newOrigin,
-        account: newOrigin === 'movement' && newAccountId ? Number(newAccountId) : null,
-        currency: newCurrency,
-        amount: newAmount.trim(),
-        date: newDate,
-        note: newNote.trim(),
-        timezone: getDeviceTimezone(),
-      });
-      setCreateOpen(false);
-      await loadData();
-    } catch (err) {
-      setCreateError(err);
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const fieldErrors = createError instanceof ApiError ? createError.fieldErrors : {};
-  const ArrowIcon = dir === 'rtl' ? ArrowLeft : ArrowRight;
+      onOpen={() => onOpenDebt(debt.id)}
+      actions={!isLockedRecord(debt) && (
+        <RowActions
+          name={joinDetails([debt.person_name, formatMoney(debt.amount, debt.currency, language)])}
+          actions={[
+            { label: t.debts.editDebt, icon: Pencil, onSelect: () => setEditedDebt(debt) },
+            { label: t.common.delete, icon: Trash2, onSelect: () => setDebtToDelete(debt) },
+          ]}
+        />
+      )}
+    >
+      {debt.due_date && debt.status === 'open' && <DueDateLabel dueDate={debt.due_date} />}
+      {isLockedRecord(debt) && <span className="block"><ArchivedLock /></span>}
+    </ListRow>
+  );
 
   return (
-    <div className="space-y-6">
+    <>
       <PageHeader
         title={t.debts.title}
-        subtitle={t.debts.subtitle}
-        actions={
-          <button
-            type="button"
-            onClick={openCreateModal}
-            className="min-h-[40px] px-4 py-2 inline-flex items-center gap-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{t.debts.newDebt}</span>
-          </button>
-        }
+        actions={<Button onClick={() => setEditedDebt(null)}>{t.debts.newDebt}</Button>}
       />
 
-      {/* Tabs */}
-      <div
-        role="tablist"
-        className="penny-page-tabs bg-slate-200/70 dark:bg-slate-800/80"
-      >
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'debts'}
-          onClick={() => {
+      <LoadedContent source={position} rows={1}>
+        {({ IQD, USD }) => (
+          <dl className="penny-figures text-xl">
+            <Figure label={t.debts.directions.owed_to_me}>
+              <MoneyPair iqd={IQD.owed_to_me} usd={USD.owed_to_me} tone="positive" />
+            </Figure>
+            <Figure label={t.debts.directions.i_owe}><MoneyPair iqd={IQD.i_owe} usd={USD.i_owe} /></Figure>
+          </dl>
+        )}
+      </LoadedContent>
+
+      <Segments
+        forPage
+        label={t.debts.title}
+        options={[
+          { value: 'debts', label: t.debts.tabDebts },
+          { value: 'people', label: t.debts.tabPeople },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {tab === 'people' ? (
+        <PeopleList
+          refreshTrigger={refreshTrigger}
+          onShowDebts={(person) => {
+            setFilters({ ...NO_FILTERS, person: String(person.id) });
+            setSearchText('');
+            setStatus('all');
             setTab('debts');
-            setPage(1);
           }}
-          className={`min-h-[38px] px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
-            tab === 'debts'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          {t.debts.tabDebts}
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={tab === 'people'}
-          onClick={() => {
-            setTab('people');
-            setPage(1);
+          onDeleted={(person) => {
+            if (filters.person === String(person.id)) change({ person: '' });
           }}
-          className={`min-h-[38px] px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors ${
-            tab === 'people'
-              ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-              : 'text-slate-600 dark:text-slate-400'
-          }`}
-        >
-          {t.debts.tabPeople}
-        </button>
-      </div>
-
-      {tab === 'debts' && (
-        <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label htmlFor="debt-f-dir" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                {t.debts.direction}
-              </label>
-              <select
-                id="debt-f-dir"
-                value={direction}
-                onChange={(e) => {
-                  setDirection(e.target.value as '' | DebtDirection);
-                  setPage(1);
-                }}
-                className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              >
-                <option value="">{t.common.all}</option>
-                <option value="owed_to_me">{t.debts.owedToMe}</option>
-                <option value="i_owe">{t.debts.iOwe}</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="debt-f-status" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                {t.common.status}
-              </label>
-              <select
-                id="debt-f-status"
-                value={status}
-                onChange={(e) => {
-                  setStatus(e.target.value as 'open' | 'settled' | 'all');
-                  setPage(1);
-                }}
-                className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              >
-                <option value="open">{t.debts.statusOpen}</option>
-                <option value="settled">{t.debts.statusSettled}</option>
-                <option value="all">{t.common.all}</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="debt-f-curr" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                {t.common.currency}
-              </label>
-              <select
-                id="debt-f-curr"
-                value={currency}
-                onChange={(e) => {
-                  setCurrency(e.target.value as '' | CurrencyCode);
-                  setPage(1);
-                }}
-                className="w-full min-h-[40px] px-2.5 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              >
-                <option value="">{t.common.all}</option>
-                <option value="IQD">IQD</option>
-                <option value="USD">USD</option>
-              </select>
-            </div>
-
-            <div>
-              <label htmlFor="debt-f-person" className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                {t.debts.person}
-              </label>
-              <SearchableSelect
-                id="debt-f-person"
-                label={t.debts.person}
-                value={personFilter}
-                emptyLabel={t.common.all}
-                onChange={(value) => { setPersonFilter(value); setPage(1); }}
-                loadPage={(choicePage) => accountsApi.listDebtPeople({ archived: 'all', page: choicePage })}
-                getById={accountsApi.getDebtPerson}
-                getLabel={(person) => person.name}
-              />
-            </div>
-          </div>
-        </section>
-      )}
-
-      <ErrorAlert error={error} onRetry={() => void loadData()} />
-
-      {loading ? (
-        <LoadingRows rows={4} />
-      ) : tab === 'debts' ? (
-        !debtsRes || debtsRes.results.length === 0 ? (
-          <EmptyState title={t.common.noData} />
-        ) : (
-          <div className="penny-content-enter space-y-4">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800">
-              {debtsRes.results.map((debt, index) => (
-                <div
-                  key={debt.id}
-                  className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <span className="text-xs tabular-nums text-slate-500">{(page - 1) * 10 + index + 1}.</span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                        {debt.person_name}
-                      </span>
-                      <span className="text-xs text-slate-500 dark:text-slate-400">
-                        · {debt.direction === 'owed_to_me' ? t.debts.owedToMe : t.debts.iOwe} ·{' '}
-                        {debt.status === 'settled' ? t.debts.statusSettled : t.debts.statusOpen}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      {formatDisplayDate(debt.date, language)}
-                      {debt.account_name ? ` · ${debt.account_name}` : ''}
-                      {' · '}
-                      {format(t.debts.repaymentsCount, { count: debt.repayment_count })}
-                      {debt.note ? ` · ${debt.note}` : ''}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between sm:justify-end gap-4 shrink-0">
-                    <div className="text-start sm:text-end">
-                      <div className="text-xs text-slate-500 dark:text-slate-400">
-                        {t.debts.remaining}
-                      </div>
-                      <CurrencyAmount
-                        amount={debt.remaining}
-                        currency={debt.currency}
-                        tone={debt.direction === 'owed_to_me' ? 'positive' : 'negative'}
-                        className="text-base font-semibold"
-                      />
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {t.debts.originalAmount}:{' '}
-                        <CurrencyAmount amount={debt.amount} currency={debt.currency} />
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDebt(debt.id)}
-                      className="min-h-[40px] px-3.5 py-2 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-                    >
-                      <span>{t.common.viewDetails}</span>
-                      <ArrowIcon className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <Pagination
-              page={page}
-              count={debtsRes.count}
-              hasNext={Boolean(debtsRes.next)}
-              hasPrevious={Boolean(debtsRes.previous)}
-              onPageChange={setPage}
-            />
-          </div>
-        )
+        />
       ) : (
-        <div className="space-y-4">
-          <div className="max-w-md">
-            <label htmlFor="people-search" className="block text-sm font-medium mb-2">{t.debts.person}</label>
-            <input id="people-search" type="search" maxLength={100} value={peopleSearch}
-              onChange={(event) => { setPeopleSearch(event.target.value); setPage(1); }}
-              placeholder={t.common.search}
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm" />
-          </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            {t.debts.peopleReadOnlyHint}
-          </p>
-          {!peopleRes || peopleRes.results.length === 0 ? (
-            <EmptyState title={t.common.noData} />
-          ) : (
-            <div className="penny-content-enter bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl divide-y divide-slate-200 dark:divide-slate-800">
-              {peopleRes.results.map((person, index) => (
-                <div key={person.id} className="p-4 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs tabular-nums text-slate-500">{(page - 1) * 10 + index + 1}.</span>
-                    <Users className="w-4 h-4 text-slate-400" />
-                    <span className="text-sm font-medium">{person.name}</span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPersonFilter(String(person.id));
-                      setStatus('all');
-                      setTab('debts');
-                      setPage(1);
-                    }}
-                    className="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/50"
-                  >
-                    {t.debts.tabDebts}
-                  </button>
-                </div>
+        <>
+          <div className="space-y-3">
+            <div className="flex gap-2.5">
+              <SearchField
+                id="debt-search" label={t.debts.searchByPerson} value={searchText}
+                onChange={setSearchText}
+              />
+              <FilterButton activeCount={chips.length} onOpen={() => setFiltersOpen(true)} />
+            </div>
+            <div role="group" aria-label={t.common.status} className="penny-pills">
+              {(['open', 'settled', 'all'] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  aria-pressed={status === option}
+                  onClick={() => setStatus(option)}
+                  className="penny-pill"
+                >
+                  {option === 'open' ? t.debts.statusOpen
+                    : option === 'settled' ? t.debts.statusSettled : t.common.all}
+                </button>
               ))}
-              <div className="px-4 pb-4">
-                <Pagination
-                  page={page}
-                  count={peopleRes.count}
-                  hasNext={Boolean(peopleRes.next)}
-                  hasPrevious={Boolean(peopleRes.previous)}
-                  onPageChange={setPage}
-                />
-              </div>
             </div>
-          )}
-        </div>
-      )}
-
-      {/* Create Debt Modal */}
-      <Modal
-        open={createOpen}
-        onClose={creating ? () => {} : () => setCreateOpen(false)}
-        title={t.debts.newDebt}
-        size="lg"
-        footer={
-          <>
-            <button
-              type="button"
-              disabled={creating}
-              onClick={() => setCreateOpen(false)}
-              className="min-h-[40px] px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700"
-            >
-              {t.common.cancel}
-            </button>
-            <button
-              type="submit"
-              form="create-debt-form"
-              disabled={creating}
-              className="min-h-[40px] px-4 py-2 text-sm font-medium rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-50"
-            >
-              {creating ? t.common.loading : t.common.create}
-            </button>
-          </>
-        }
-      >
-        <form id="create-debt-form" onSubmit={handleCreateDebt} className="space-y-4">
-          <ErrorAlert error={createError} />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <span className="block text-sm font-medium mb-1.5">{t.debts.direction}</span>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                {(['owed_to_me', 'i_owe'] as DebtDirection[]).map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => setNewDirection(d)}
-                    className={`min-h-[36px] rounded-md text-xs font-medium transition-colors ${
-                      newDirection === d
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    {d === 'owed_to_me' ? t.debts.owedToMe : t.debts.iOwe}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <span className="block text-sm font-medium mb-1.5">{t.common.currency}</span>
-              <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-                {(['IQD', 'USD'] as CurrencyCode[]).map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setNewCurrency(c)}
-                    className={`min-h-[36px] rounded-md text-xs font-semibold transition-colors ${
-                      newCurrency === c
-                        ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    {c}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <FilterChips chips={chips} />
           </div>
 
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-medium">{t.debts.person}</span>
-              {allPeople.length > 0 && (
-                <div className="inline-flex gap-2 text-xs">
-                  <button
-                    type="button"
-                    onClick={() => setPersonMode('existing')}
-                    className={`font-medium ${
-                      personMode === 'existing'
-                        ? 'text-emerald-700 dark:text-emerald-400 underline'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {t.debts.existingPerson}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPersonMode('new')}
-                    className={`font-medium ${
-                      personMode === 'new'
-                        ? 'text-emerald-700 dark:text-emerald-400 underline'
-                        : 'text-slate-500'
-                    }`}
-                  >
-                    {t.debts.newPerson}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {personMode === 'existing' && allPeople.length > 0 ? (
-              <SearchableSelect
-                id="debt-existing-person"
-                label={t.debts.existingPerson}
-                required
-                value={selectedPersonId}
-                onChange={setSelectedPersonId}
-                loadPage={(page) => accountsApi.listDebtPeople({ archived: 'all', page })}
-                getById={accountsApi.getDebtPerson}
-                getLabel={(person) => person.name}
+          <LoadedContent source={debts}>
+            {(loaded) => loaded.length === 0 ? (
+              <EmptyState
+                title={status === 'open' && chips.length === 0 && !search ? t.debts.noOpenDebts : t.common.noData}
               />
             ) : (
-              <input
-                aria-label={t.debts.personName}
-                type="text"
-                required
-                placeholder={t.debts.personName}
-                value={newPersonName}
-                onChange={(e) => setNewPersonName(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-              />
+              <div className="space-y-6">
+                {groupByPerson(loaded).map((group) => (
+                  <section key={group.person} aria-labelledby={`debts-of-${group.person}`}>
+                    <h2 id={`debts-of-${group.person}`} className="penny-group-heading">{group.name}</h2>
+                    <ul className="penny-rows">{group.debts.map(debtRow)}</ul>
+                  </section>
+                ))}
+              </div>
             )}
-            {(fieldErrors.person || fieldErrors.person_name) && (
-              <p className="text-xs text-red-600 dark:text-red-400">
-                {(fieldErrors.person || fieldErrors.person_name)?.[0]}
-              </p>
-            )}
-          </div>
+          </LoadedContent>
+        </>
+      )}
 
-          <div>
-            <label htmlFor="debt-origin" className="block text-sm font-medium mb-1.5">
-              {t.debts.origin}
-            </label>
-            <select
-              id="debt-origin"
-              value={newOrigin}
-              onChange={(e) => setNewOrigin(e.target.value as DebtOrigin)}
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-            >
-              <option value="movement">{t.debts.originMovement}</option>
-              <option value="existing">{t.debts.originExisting}</option>
-            </select>
-          </div>
-
-          {newOrigin === 'movement' && (
+      <FilterSheet
+        open={filtersOpen}
+        onClose={() => setFiltersOpen(false)}
+        filters={filters}
+        noFilters={NO_FILTERS}
+        onApply={change}
+      >
+        {(draft, changeDraft) => (
+          <>
             <div>
-              <label htmlFor="debt-account" className="block text-sm font-medium mb-1.5">
-                {t.common.account}
-              </label>
-              <SearchableSelect
-                id="debt-account"
-                label={t.common.account}
-                required
-                value={newAccountId}
-                onChange={setNewAccountId}
-                loadPage={(page) => accountsApi.listAccounts({ archived: 'false', page })}
-                getById={accountsApi.getAccount}
-                getLabel={(account) => account.name}
+              <p className="penny-label" aria-hidden="true">{t.debts.direction}</p>
+              <Segments
+                label={t.debts.direction}
+                options={[
+                  { value: '', label: t.common.all },
+                  { value: 'owed_to_me', label: t.debts.directions.owed_to_me },
+                  { value: 'i_owe', label: t.debts.directions.i_owe },
+                ]}
+                value={draft.direction}
+                onChange={(direction) => changeDraft({ direction })}
               />
-              {fieldErrors.account && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                  {fieldErrors.account[0]}
-                </p>
+            </div>
+            <div>
+              <p className="penny-label" aria-hidden="true">{t.common.currency}</p>
+              <Segments
+                label={t.common.currency}
+                options={[
+                  { value: '', label: t.common.all },
+                  { value: 'IQD', label: 'IQD' },
+                  { value: 'USD', label: 'USD' },
+                ]}
+                value={draft.currency}
+                onChange={(currency) => changeDraft({ currency })}
+              />
+            </div>
+            <FieldShell id="debt-filter-person" label={t.debts.person}>
+              {() => (
+                <SearchableSelect
+                  id="debt-filter-person" label={t.debts.person} emptyLabel={t.common.all}
+                  value={draft.person} onChange={(person) => changeDraft({ person })}
+                  loadPage={(listPage) => accountsApi.listDebtPeople({ archived: 'all', page: listPage })}
+                  getById={accountsApi.getDebtPerson} getLabel={(person) => person.name}
+                />
               )}
-            </div>
-          )}
+            </FieldShell>
+          </>
+        )}
+      </FilterSheet>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label htmlFor="debt-amount" className="block text-sm font-medium mb-1.5">
-                {t.common.amount}
-              </label>
-              <input
-                id="debt-amount"
-                type="text"
-                inputMode="decimal"
-                required
-                dir="ltr"
-                value={newAmount}
-                onChange={(e) => setNewAmount(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-sm"
-              />
-              {fieldErrors.amount && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                  {fieldErrors.amount[0]}
-                </p>
-              )}
-            </div>
+      {editedDebt !== undefined && (
+        <DebtDialog debt={editedDebt} onClose={() => setEditedDebt(undefined)} onSaved={reload} />
+      )}
+      {debtToDelete && (
+        <DeleteDebtDialog
+          debt={debtToDelete}
+          onClose={() => setDebtToDelete(null)}
+          onDeleted={reload}
+        />
+      )}
 
-            <div>
-              <label htmlFor="debt-date" className="block text-sm font-medium mb-1.5">
-                {t.common.date}
-              </label>
-              <input
-                id="debt-date"
-                type="date"
-                required
-                dir="ltr"
-                value={newDate}
-                onChange={(e) => setNewDate(e.target.value)}
-                className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-sm"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="debt-note" className="block text-sm font-medium mb-1.5">
-              {t.common.note} <span className="text-xs text-slate-500">({t.common.optional})</span>
-            </label>
-            <input
-              id="debt-note"
-              type="text"
-              value={newNote}
-              onChange={(e) => setNewNote(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-            />
-          </div>
-        </form>
-      </Modal>
-    </div>
+    </>
   );
 }

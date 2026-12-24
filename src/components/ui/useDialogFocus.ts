@@ -14,8 +14,7 @@ export function useDialogFocus(open: boolean, onClose: () => void) {
 
     const dialog = dialogRef.current;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const initialFocus = dialog?.querySelector<HTMLElement>('[data-dialog-initial-focus]');
-    (initialFocus || dialog?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) || dialog)?.focus();
+    (dialog?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) || dialog)?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {

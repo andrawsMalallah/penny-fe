@@ -1,26 +1,34 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ApiError } from '../../api/client';
-import { accountsApi, transactionsApi } from '../../api/endpoints';
-import type {
-  Transaction,
-  TransactionKind,
-} from '../../api/types';
+import { useState } from 'react';
+import { accountsApi, transactionsApi, type TransactionInputPayload } from '../../api/endpoints';
+import { createFormRequestId } from '../../api/formRequestId';
+import type { Account, Transaction } from '../../api/types';
+import { AmountField } from '../../components/ui/AmountField';
+import { CurrencyAmount } from '../../components/ui/CurrencyAmount';
+import { CurrencySegments } from '../../components/ui/CurrencySegments';
+import { FormDialog } from '../../components/ui/FormDialog';
+import { FormField } from '../../components/ui/FormField';
+import { Segments } from '../../components/ui/Segments';
+import { useAllChoices } from '../../components/ui/useAllChoices';
 import { useAuth } from '../../context/AuthContext';
+import { useNotice } from '../../context/NoticeContext';
 import { useI18n } from '../../i18n/useI18n';
+import { withoutEmptyDecimals } from '../../utils/amountInput';
 import { getDeviceTimezone, todayYMD } from '../../utils/date';
 import { computeExchangeReceived, type CurrencyCode } from '../../utils/money';
-import { Modal } from '../../components/ui/Modal';
-import { SearchableSelect } from '../../components/ui/SearchableSelect';
-import { ErrorAlert } from '../../components/ui/ErrorAlert';
+import { buildHashRoute } from '../../utils/router';
+import { useSaving } from '../../utils/useSaving';
+import { AccountPicker } from '../accounts/AccountPicker';
+import { CategoryPicker } from '../categories/CategoryPicker';
 
-type EditableKind = Exclude<TransactionKind, 'debt_in' | 'debt_out'>;
+type EditableKind = TransactionInputPayload['kind'];
+const EDITABLE_KINDS: EditableKind[] = ['expense', 'income', 'transfer', 'exchange'];
 
-interface TransactionModalProps {
-  open: boolean;
+interface EntryFormProps {
   onClose: () => void;
   editingTransaction?: Transaction | null;
+  /** Starting values for an entry made from something else; its kind stays fixed. */
   prefill?: {
-    kind?: EditableKind;
+    kind: EditableKind;
     account?: number;
     category?: number | null;
     currency?: CurrencyCode;
@@ -28,456 +36,196 @@ interface TransactionModalProps {
     date?: string;
     note?: string;
   };
-  customSubmit?: (payload: {
-    account: number;
-    destination: number | null;
-    category: number | null;
-    kind: EditableKind;
-    currency: CurrencyCode;
-    amount: string;
-    exchange_rate: string | null;
-    received_amount: string | null;
-    date: string;
-    note: string;
-    timezone: string;
-  }) => Promise<void>;
+  customSubmit?: (payload: TransactionInputPayload) => Promise<void>;
   customTitle?: string;
   customSubtitle?: string;
+  /** What the notice says afterwards, when it is more than an added or changed entry. */
+  savedNotice?: string;
   onSaved: () => void | Promise<void>;
   onRefreshConflict?: () => void | Promise<void>;
 }
 
-export function TransactionModal({
-  open,
-  onClose,
-  editingTransaction,
-  prefill,
-  customSubmit,
-  customTitle,
-  customSubtitle,
-  onSaved,
-  onRefreshConflict,
-}: TransactionModalProps) {
-  const { t, categoryLabel } = useI18n();
+/** Records or edits income, an expense, a transfer or an exchange. */
+export function TransactionModal({ open, ...formProps }: EntryFormProps & { open: boolean }) {
+  // Mounting on opening fills the fields once, so a page refreshing behind cannot undo typing.
+  return open ? <EntryForm {...formProps} /> : null;
+}
+
+function EntryForm({
+  onClose, editingTransaction, prefill, customSubmit, customTitle, customSubtitle, savedNotice,
+  onSaved, onRefreshConflict,
+}: EntryFormProps) {
+  const { t } = useI18n();
+  const { showNotice } = useNotice();
   const { settings } = useAuth();
+  const accounts = useAllChoices<Account>((page) =>
+    accountsApi.listAccounts({ archived: 'false', page })
+  );
+  const saving = useSaving();
+  // One ID for as long as this form is open, so saving again cannot record money twice.
+  const [requestId] = useState(() => createFormRequestId());
+  const [categoryMissing, setCategoryMissing] = useState(false);
+  const [accountMissing, setAccountMissing] = useState(false);
 
-  const [loadingLists, setLoadingLists] = useState(false);
+  const start = editingTransaction ?? prefill;
+  const [kind, setKind] = useState<EditableKind>((start?.kind as EditableKind) ?? 'expense');
+  const [amount, setAmount] = useState(withoutEmptyDecimals(start?.amount ?? ''));
+  const [currency, setCurrency] = useState<CurrencyCode>(
+    start?.currency ?? (settings?.default_currency === 'USD' ? 'USD' : 'IQD')
+  );
+  const [chosenAccount, setChosenAccount] = useState(
+    String(start?.account ?? settings?.default_account ?? '')
+  );
+  const [chosenDestination, setChosenDestination] = useState(
+    String(editingTransaction?.destination ?? '')
+  );
+  const [categoryId, setCategoryId] = useState(String(start?.category ?? ''));
+  const [exchangeRate, setExchangeRate] = useState(
+    withoutEmptyDecimals((editingTransaction ?? settings)?.exchange_rate ?? '')
+  );
+  const [date, setDate] = useState(start?.date ?? todayYMD());
+  const [note, setNote] = useState(start?.note ?? '');
 
-  const [kind, setKind] = useState<EditableKind>('expense');
-  const [accountId, setAccountId] = useState<string>('');
-  const [destinationId, setDestinationId] = useState<string>('');
-  const [categoryId, setCategoryId] = useState<string>('');
-  const [currency, setCurrency] = useState<CurrencyCode>('IQD');
-  const [amount, setAmount] = useState('');
-  const [exchangeRate, setExchangeRate] = useState('');
-  const [date, setDate] = useState(() => todayYMD());
-  const [note, setNote] = useState('');
+  const accountId = chosenAccount || String(accounts.rows[0]?.id ?? '');
+  // With two accounts there is only one place a transfer can go.
+  const otherAccounts = accounts.rows.filter((account) => String(account.id) !== accountId);
+  const destinationId =
+    chosenDestination || (otherAccounts.length === 1 ? String(otherAccounts[0].id) : '');
+  const received = kind === 'exchange' ? computeExchangeReceived(amount, currency, exchangeRate) : null;
+  const receivedCurrency: CurrencyCode = currency === 'IQD' ? 'USD' : 'IQD';
+  const hasNoAccounts = !accounts.loading && !accounts.failed && accounts.rows.length === 0 && !accountId;
+  const { fieldErrors } = saving;
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    let active = true;
-    setLoadingLists(true);
-    setError(null);
-    Promise.all([
-      accountsApi.listAccounts({ archived: 'false', page: 1 }).then((response) => response.results),
-      accountsApi.listCategories({ archived: 'false', page: 1 }).then((response) => response.results),
-    ])
-      .then(([accs, cats]) => {
-        if (!active) return;
-
-        if (editingTransaction) {
-          const txKind: EditableKind =
-            editingTransaction.kind === 'debt_in' || editingTransaction.kind === 'debt_out'
-              ? 'expense'
-              : editingTransaction.kind;
-          setKind(txKind);
-          setAccountId(String(editingTransaction.account));
-          setDestinationId(
-            editingTransaction.destination ? String(editingTransaction.destination) : ''
-          );
-          setCategoryId(
-            editingTransaction.category ? String(editingTransaction.category) : ''
-          );
-          setCurrency(editingTransaction.currency);
-          setAmount(editingTransaction.amount);
-          setExchangeRate(editingTransaction.exchange_rate ?? '');
-          setDate(editingTransaction.date);
-          setNote(editingTransaction.note ?? '');
-        } else {
-          const defaultAcc =
-            prefill?.account ??
-            settings?.default_account ??
-            (accs.length > 0 ? accs[0].id : undefined);
-          const defaultCurr: CurrencyCode =
-            prefill?.currency ??
-            (settings?.default_currency === 'USD' ? 'USD' : 'IQD');
-          setKind(prefill?.kind ?? 'expense');
-          setAccountId(defaultAcc ? String(defaultAcc) : '');
-          const otherAcc = accs.find((a) => a.id !== defaultAcc);
-          setDestinationId(otherAcc ? String(otherAcc.id) : '');
-          setCategoryId(
-            prefill?.category
-              ? String(prefill.category)
-              : cats.length > 0
-                ? String(cats[0].id)
-                : ''
-          );
-          setCurrency(defaultCurr);
-          setAmount(prefill?.amount ?? '');
-          setExchangeRate(settings?.exchange_rate ?? '');
-          setDate(prefill?.date ?? todayYMD());
-          setNote(prefill?.note ?? '');
-        }
-      })
-      .catch((err) => {
-        if (active) setError(err);
-      })
-      .finally(() => {
-        if (active) setLoadingLists(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [open, editingTransaction, prefill, settings]);
-
-  const calculatedExchange = useMemo(() => {
-    if (kind !== 'exchange') return null;
-    return computeExchangeReceived(amount, currency, exchangeRate);
-  }, [kind, amount, currency, exchangeRate]);
-
-  const targetCurrency: CurrencyCode = currency === 'IQD' ? 'USD' : 'IQD';
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (!accountId) {
-      setError(new Error('Please select an account.'));
+  const submit = () => {
+    const missesCategory = kind === 'expense' && !categoryId;
+    const missesAccount = !accountId || (kind === 'transfer' && !destinationId);
+    setCategoryMissing(missesCategory);
+    setAccountMissing(missesAccount);
+    if (missesCategory || missesAccount) {
+      const firstMissing = missesCategory ? 'entry-category' : accountId ? 'entry-destination' : 'entry-account';
+      const field = document.getElementById(firstMissing);
+      field?.scrollIntoView({ block: 'center' });
+      field?.focus();
       return;
     }
-
-    const payload = {
-      account: Number(accountId),
-      destination: kind === 'transfer' && destinationId ? Number(destinationId) : null,
-      category: kind === 'expense' && categoryId ? Number(categoryId) : null,
-      kind,
-      currency,
-      amount: amount.trim(),
-      exchange_rate: kind === 'exchange' ? exchangeRate.trim() || null : null,
-      received_amount: kind === 'exchange' ? calculatedExchange : null,
-      date,
-      note: note.trim(),
-      timezone: getDeviceTimezone(),
-    };
-
-    setBusy(true);
-    try {
-      if (customSubmit) {
-        await customSubmit(payload);
-      } else if (editingTransaction) {
+    return saving.save(async () => {
+      const payload: TransactionInputPayload = {
+        account: Number(accountId),
+        destination: kind === 'transfer' ? Number(destinationId) : null,
+        category: kind === 'expense' ? Number(categoryId) : null,
+        kind,
+        currency,
+        amount,
+        exchange_rate: kind === 'exchange' ? exchangeRate || null : null,
+        received_amount: received,
+        date,
+        note: note.trim(),
+        timezone: getDeviceTimezone(),
+      };
+      if (customSubmit) await customSubmit(payload);
+      else if (editingTransaction) {
         await transactionsApi.update(editingTransaction.id, {
           ...payload,
           version: editingTransaction.version,
         });
-      } else {
-        await transactionsApi.create(payload);
-      }
+      } else await transactionsApi.create(payload, await requestId.get());
       await onSaved();
       onClose();
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+      showNotice(savedNotice ?? (editingTransaction ? t.notices.saved : t.notices.added[kind]));
+    });
   };
 
-  const fieldErrors = error instanceof ApiError ? error.fieldErrors : {};
-  const availableKinds: EditableKind[] = customSubmit
-    ? [kind]
-    : ['expense', 'income', 'transfer', 'exchange'];
-
   return (
-    <Modal
-      open={open}
-      onClose={busy ? () => {} : onClose}
-      title={
-        customTitle ||
-        (editingTransaction ? t.activity.editTransaction : t.activity.newTransaction)
-      }
-      subtitle={customSubtitle}
-      size="lg"
-      className="penny-transaction-dialog"
-      footer={
-        <>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            className="min-h-[40px] px-4 py-2 text-sm font-medium rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap"
-          >
-            {t.common.cancel}
-          </button>
-          <button
-            type="submit"
-            form="transaction-form"
-            disabled={busy || loadingLists || (kind === 'exchange' && !calculatedExchange)}
-            className="min-h-[40px] px-4 py-2 text-sm font-medium rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white disabled:opacity-50 whitespace-nowrap"
-          >
-            {busy ? t.common.loading : editingTransaction ? t.common.save : t.common.create}
-          </button>
-        </>
-      }
+    <FormDialog
+      title={customTitle ?? (editingTransaction ? t.activity.editTransaction : t.nav.newEntry)}
+      subtitle={customSubtitle ?? (editingTransaction ? t.activity.kinds[kind] : undefined)}
+      saving={saving}
+      submitDisabled={hasNoAccounts || (kind === 'exchange' && !received)}
+      onSubmit={submit}
+      onClose={onClose}
+      onRefreshConflict={onRefreshConflict}
     >
-      <form id="transaction-form" onSubmit={handleSubmit} className="space-y-4">
-        <ErrorAlert
-          error={error}
-          onRefreshConflict={
-            onRefreshConflict
-              ? () => {
-                  onClose();
-                  void onRefreshConflict();
-                }
-              : undefined
+      {!start && (
+        <Segments
+          label={t.activity.kind}
+          options={EDITABLE_KINDS.map((option) => ({ value: option, label: t.activity.kinds[option] }))}
+          value={kind}
+          onChange={setKind}
+        />
+      )}
+
+      <AmountField
+        id="entry-amount" label={t.common.amount} required
+        value={amount} onValueChange={setAmount} error={fieldErrors.amount?.[0]}
+        beside={<CurrencySegments value={currency} onChange={setCurrency} />}
+      />
+
+      {kind === 'exchange' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 items-start">
+          <AmountField
+            id="entry-rate" label={t.activity.exchangeRate} maxDecimals={6} required
+            hint={t.activity.exchangeRateHint}
+            value={exchangeRate} onValueChange={setExchangeRate}
+            error={fieldErrors.exchange_rate?.[0] ?? fieldErrors.received_amount?.[0]}
+          />
+          <div aria-live="polite">
+            <p className="penny-label">{t.activity.receivedAmount}</p>
+            <p className="min-h-[48px] flex items-center text-xl font-bold">
+              {received ? <CurrencyAmount amount={received} currency={receivedCurrency} /> : '—'}
+            </p>
+          </div>
+        </div>
+      )}
+
+      {kind === 'expense' && (
+        <CategoryPicker
+          id="entry-category" value={categoryId}
+          onChange={(value) => { setCategoryId(value); setCategoryMissing(false); }}
+          error={categoryMissing ? t.activity.categoryRequired : fieldErrors.category?.[0]}
+        />
+      )}
+
+      {hasNoAccounts ? (
+        <p className="text-sm">
+          {t.overview.noAccountsYet}{' '}
+          <a href={buildHashRoute({ name: 'accounts' })} onClick={onClose} className="penny-link">
+            {t.overview.createFirstAccount}
+          </a>
+        </p>
+      ) : (
+        <AccountPicker
+          id="entry-account" accounts={accounts} value={accountId}
+          label={kind === 'transfer' ? t.activity.sourceAccount : t.common.account}
+          onChange={(value) => {
+            setChosenAccount(value);
+            if (value === destinationId) setChosenDestination('');
+          }}
+          error={accountMissing && !accountId ? t.activity.accountRequired : fieldErrors.account?.[0]}
+        />
+      )}
+
+      {kind === 'transfer' && !hasNoAccounts && (
+        <AccountPicker
+          id="entry-destination" accounts={accounts} value={destinationId}
+          label={t.activity.destinationAccount} excludedId={Number(accountId)}
+          onChange={setChosenDestination}
+          error={
+            accountMissing && !destinationId
+              ? t.activity.accountRequired
+              : fieldErrors.destination?.[0]
           }
         />
+      )}
 
-        {/* Kind selector */}
-        <div>
-          <span className="block text-sm font-medium mb-1.5">{t.activity.kind}</span>
-          <div className="grid grid-cols-4 gap-0.5 p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800">
-            {availableKinds.map((k) => {
-              const active = kind === k;
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  disabled={Boolean(editingTransaction && editingTransaction.kind !== k)}
-                  onClick={() => setKind(k)}
-                  className={`min-h-[44px] min-w-0 px-0.5 sm:px-3 py-1.5 rounded-md text-xs sm:text-sm font-medium transition-colors whitespace-nowrap ${
-                    active
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                  } disabled:opacity-40`}
-                >
-                  {t.activity.kinds[k]}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+      <FormField
+        id="entry-date" label={t.common.date} type="date" dir="ltr" required className="tabular-nums"
+        value={date} onValueChange={setDate} error={fieldErrors.date?.[0]}
+      />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="tx-account" className="block text-sm font-medium mb-1.5">
-              {kind === 'transfer' ? t.activity.sourceAccount : t.common.account}
-            </label>
-            <SearchableSelect
-              id="tx-account"
-              label={t.common.account}
-              required
-              value={accountId}
-              onChange={(value) => {
-                setAccountId(value);
-                if (destinationId === value) setDestinationId('');
-              }}
-              loadPage={(page) => accountsApi.listAccounts({ archived: 'false', page })}
-              getById={accountsApi.getAccount}
-              getLabel={(account) => account.name}
-            />
-            {fieldErrors.account && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                {fieldErrors.account[0]}
-              </p>
-            )}
-          </div>
-
-          {kind === 'transfer' && (
-            <div>
-              <label htmlFor="tx-destination" className="block text-sm font-medium mb-1.5">
-                {t.activity.destinationAccount}
-              </label>
-              <SearchableSelect
-                id="tx-destination"
-                label={t.activity.destinationAccount}
-                required
-                value={destinationId}
-                onChange={setDestinationId}
-                loadPage={(page) => accountsApi.listAccounts({ archived: 'false', page })}
-                getById={accountsApi.getAccount}
-                getLabel={(account) => account.name}
-                excludedId={Number(accountId)}
-              />
-              {fieldErrors.destination && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                  {fieldErrors.destination[0]}
-                </p>
-              )}
-            </div>
-          )}
-
-          {kind === 'expense' && (
-            <div>
-              <label htmlFor="tx-category" className="block text-sm font-medium mb-1.5">
-                {t.common.category}
-              </label>
-              <SearchableSelect
-                id="tx-category"
-                label={t.common.category}
-                required
-                value={categoryId}
-                onChange={setCategoryId}
-                loadPage={(page) => accountsApi.listCategories({ archived: 'false', page })}
-                getById={accountsApi.getCategory}
-                getLabel={categoryLabel} getSearchText={(category) => `${category.name_en} ${category.name_ar}`}
-              />
-              {fieldErrors.category && (
-                <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                  {fieldErrors.category[0]}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div>
-            <span className="block text-sm font-medium mb-1.5">{t.common.currency}</span>
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-slate-100 dark:bg-slate-800">
-              {(['IQD', 'USD'] as CurrencyCode[]).map((c) => (
-                <button
-                  key={c}
-                  type="button"
-                  onClick={() => setCurrency(c)}
-                  className={`min-h-[36px] rounded-md text-xs font-semibold transition-colors ${
-                    currency === c
-                      ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400'
-                  }`}
-                >
-                  {c}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div>
-            <label htmlFor="tx-amount" className="block text-sm font-medium mb-1.5">
-              {t.common.amount}
-            </label>
-            <input
-              id="tx-amount"
-              type="text"
-              inputMode="decimal"
-              required
-              dir="ltr"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder={currency === 'IQD' ? '25000.00' : '25.00'}
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-sm"
-            />
-            {fieldErrors.amount && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                {fieldErrors.amount[0]}
-              </p>
-            )}
-          </div>
-
-          <div>
-            <label htmlFor="tx-date" className="block text-sm font-medium mb-1.5">
-              {t.common.date}
-            </label>
-            <input
-              id="tx-date"
-              type="date"
-              required
-              dir="ltr"
-              value={date}
-              onChange={(e) => setDate(e.target.value)}
-              className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-sm"
-            />
-            {fieldErrors.date && (
-              <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                {fieldErrors.date[0]}
-              </p>
-            )}
-          </div>
-        </div>
-
-        {kind === 'exchange' && (
-          <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60 p-4 space-y-3">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="tx-rate" className="block text-sm font-medium mb-1.5">
-                  {t.activity.exchangeRate}
-                </label>
-                <input
-                  id="tx-rate"
-                  type="text"
-                  inputMode="decimal"
-                  required
-                  dir="ltr"
-                  value={exchangeRate}
-                  onChange={(e) => setExchangeRate(e.target.value)}
-                  placeholder="1310.000000"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono-num text-sm"
-                />
-                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                  {t.activity.exchangeRateHint}
-                </p>
-                {fieldErrors.exchange_rate && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                    {fieldErrors.exchange_rate[0]}
-                  </p>
-                )}
-              </div>
-
-              <div>
-                <label htmlFor="tx-received" className="block text-sm font-medium mb-1.5">
-                  {t.activity.receivedAmount} ({targetCurrency})
-                </label>
-                <input
-                  id="tx-received"
-                  type="text"
-                  inputMode="decimal"
-                  dir="ltr"
-                  value={calculatedExchange ?? ''}
-                  disabled
-                  placeholder="0.00"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 font-mono-num text-sm disabled:opacity-100"
-                />
-                {fieldErrors.received_amount && (
-                  <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                    {fieldErrors.received_amount[0]}
-                  </p>
-                )}
-              </div>
-            </div>
-
-          </div>
-        )}
-
-        <div>
-          <label htmlFor="tx-note" className="block text-sm font-medium mb-1.5">
-            {t.common.note} <span className="text-xs text-slate-500">({t.common.optional})</span>
-          </label>
-          <input
-            id="tx-note"
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            className="w-full min-h-[44px] px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-          />
-          {fieldErrors.note && (
-            <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-              {fieldErrors.note[0]}
-            </p>
-          )}
-        </div>
-      </form>
-    </Modal>
+      <FormField
+        id="entry-note" label={`${t.common.note} (${t.common.optional})`} maxLength={500}
+        value={note} onValueChange={setNote} error={fieldErrors.note?.[0]}
+      />
+    </FormDialog>
   );
 }

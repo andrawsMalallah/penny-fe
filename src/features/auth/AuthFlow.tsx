@@ -1,11 +1,18 @@
-import React, { useState } from 'react';
-import { ShieldCheck } from 'lucide-react';
-import { ApiError, refreshCsrfToken } from '../../api/client';
+import { useState } from 'react';
+import { refreshCsrfToken } from '../../api/client';
 import { authApi } from '../../api/endpoints';
 import { readPendingEmail, useAuth, writePendingEmail } from '../../context/AuthContext';
 import { useI18n } from '../../i18n/useI18n';
 import { getDeviceTimezone } from '../../utils/date';
+import { Button } from '../../components/ui/Button';
+import { EMPTY_FACTOR_PROOF, FactorCodeField } from '../../components/ui/FactorCodeField';
 import { ErrorAlert } from '../../components/ui/ErrorAlert';
+import { FormField } from '../../components/ui/FormField';
+import { Notice } from '../../components/ui/Notice';
+import { SixDigitField } from '../../components/ui/SixDigitField';
+import { useSaving } from '../../utils/useSaving';
+import { AuthForm, BackToSignIn } from './AuthForm';
+import { clearResetStep, readResetStep, rememberCodeAccepted, rememberCodeSent } from './resetStep';
 
 type AuthMode =
   | 'login'
@@ -20,17 +27,18 @@ export function AuthFlow() {
   const {
     twoFactorPending,
     backendUnavailable,
-    authError,
+    sessionEnded,
     refreshSession,
     setAuthenticatedUser,
   } = useAuth();
 
-  const [mode, setMode] = useState<AuthMode>(() =>
-    readPendingEmail() ? 'verify-email' : 'login'
+  const [mode, setMode] = useState<AuthMode>(
+    () => readResetStep() ?? (readPendingEmail() ? 'verify-email' : 'login')
   );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const { busy, error, setError, fieldErrors, save } = useSaving();
+  const [notice, setNotice] = useState<string | null>(
+    sessionEnded ? t.auth.sessionEnded : null
+  );
 
   // Login fields
   const [loginEmail, setLoginEmail] = useState('');
@@ -44,8 +52,7 @@ export function AuthFlow() {
   const [verifyCode, setVerifyCode] = useState('');
 
   // 2FA login challenge
-  const [useRecovery, setUseRecovery] = useState(false);
-  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [factorProof, setFactorProof] = useState(EMPTY_FACTOR_PROOF);
 
   // Password reset
   const [resetEmail, setResetEmail] = useState('');
@@ -58,11 +65,9 @@ export function AuthFlow() {
     setNotice(null);
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleLogin = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       const res = await authApi.login({
         email: loginEmail.trim(),
         password: loginPassword,
@@ -70,8 +75,7 @@ export function AuthFlow() {
       await refreshCsrfToken();
       if (res.two_factor_required) {
         setAuthenticatedUser(null, true);
-        setTwoFactorCode('');
-        setUseRecovery(false);
+        setFactorProof(EMPTY_FACTOR_PROOF);
         return;
       }
       if (res.user) {
@@ -79,18 +83,12 @@ export function AuthFlow() {
       } else {
         await refreshSession();
       }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRegister = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       const trimmedEmail = regEmail.trim();
       await authApi.register({
         display_name: regName.trim(),
@@ -103,18 +101,12 @@ export function AuthFlow() {
       setPendingEmail(trimmedEmail);
       setVerifyCode('');
       setMode('verify-email');
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleVerifyEmail = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleVerifyEmail = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       const res = await authApi.verifyEmail(verifyCode.trim());
       await refreshCsrfToken();
       writePendingEmail('');
@@ -123,34 +115,33 @@ export function AuthFlow() {
       } else {
         await refreshSession();
       }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleResendCode = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       await authApi.resendCode();
       setNotice(t.auth.codeResent);
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleTwoFactorSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  /** Return to the sign-up form with everything still typed in, to fix one detail. */
+  const handleCorrectDetails = () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    // After a page refresh only the address is still known.
+    setRegEmail(regEmail || pendingEmail);
+    writePendingEmail('');
+    setPendingEmail('');
+    setMode('register');
+  };
+
+  const handleTwoFactorSubmit = async () => {
+    clearFeedback();
+    await save(async () => {
       const res = await authApi.submitTwoFactorLogin({
-        otp: twoFactorCode.trim(),
-        recovery: useRecovery,
+        otp: factorProof.otp.trim(),
+        recovery: factorProof.recovery,
       });
       await refreshCsrfToken();
       if (res.user) {
@@ -158,596 +149,281 @@ export function AuthFlow() {
       } else {
         await refreshSession();
       }
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
   const handleCancelTwoFactor = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       await authApi.cancelTwoFactorLogin();
       await refreshCsrfToken();
       setAuthenticatedUser(null, false);
-      setTwoFactorCode('');
+      setFactorProof(EMPTY_FACTOR_PROOF);
       setMode('login');
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleResetRequest = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResetRequest = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       await authApi.requestPasswordReset(resetEmail.trim());
+      rememberCodeSent();
       setResetCode('');
       setMode('forgot-verify');
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleResetVerify = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResetVerify = async () => {
     clearFeedback();
-    setBusy(true);
-    try {
+    await save(async () => {
       await authApi.verifyPasswordResetCode(resetCode.trim());
+      rememberCodeAccepted();
       setResetPassword('');
       setResetPasswordConfirm('');
       setMode('forgot-complete');
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const handleResetComplete = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResetComplete = async () => {
     clearFeedback();
     if (resetPassword !== resetPasswordConfirm) {
       setError(new Error(t.auth.passwordsDoNotMatch));
       return;
     }
-    setBusy(true);
-    try {
+    await save(async () => {
       await authApi.completePasswordReset(resetPassword);
+      clearResetStep();
       await refreshCsrfToken();
       setNotice(t.auth.resetCompleteSuccess);
       setLoginEmail(resetEmail);
       setLoginPassword('');
       setMode('login');
-    } catch (err) {
-      setError(err);
-    } finally {
-      setBusy(false);
-    }
+    });
   };
 
-  const fieldErrors = error instanceof ApiError ? error.fieldErrors : {};
+  const openStep = (step: AuthMode) => {
+    clearFeedback();
+    setMode(step);
+  };
+  const shownInField = ['email', 'password', 'display_name'].some((field) => fieldErrors[field]);
+
+  const step = () => {
+    if (twoFactorPending) {
+      return (
+        <AuthForm
+          title={t.auth.twoFactorTitle} submitLabel={t.auth.verifyTwoFactor}
+          busy={busy} onSubmit={handleTwoFactorSubmit}
+          footer={
+            <Button variant="quiet" className="-ms-2.5" disabled={busy} onClick={() => void handleCancelTwoFactor()}>
+              {t.auth.cancelTwoFactor}
+            </Button>
+          }
+        >
+          <FactorCodeField id="two-factor-input" proof={factorProof} onChange={setFactorProof} />
+        </AuthForm>
+      );
+    }
+    if (mode === 'login') {
+      return (
+        <AuthForm
+          title={t.auth.signInTitle} submitLabel={t.auth.signIn} busy={busy} onSubmit={handleLogin}
+          footer={
+            <>
+              <span className="text-muted">{t.auth.noAccount}</span>
+              <Button variant="quiet" className="-me-2.5" onClick={() => openStep('register')}>
+                {t.auth.createAccount}
+              </Button>
+            </>
+          }
+        >
+          <FormField
+            id="login-email" label={t.auth.email} type="email" autoComplete="email" dir="ltr" required
+            value={loginEmail} onValueChange={setLoginEmail} error={fieldErrors.email?.[0]}
+          />
+          <div>
+            <FormField
+              id="login-password" label={t.auth.password} type="password"
+              autoComplete="current-password" required
+              value={loginPassword} onValueChange={setLoginPassword} error={fieldErrors.password?.[0]}
+            />
+            <Button
+              variant="quiet" className="-ms-2.5"
+              onClick={() => {
+                setResetEmail(loginEmail);
+                openStep('forgot-request');
+              }}
+            >
+              {t.auth.forgotPassword}
+            </Button>
+          </div>
+        </AuthForm>
+      );
+    }
+    if (mode === 'register') {
+      return (
+        <AuthForm
+          title={t.auth.registerTitle} submitLabel={t.auth.createAccount}
+          busy={busy} onSubmit={handleRegister}
+          footer={
+            <>
+              <span className="text-muted">{t.auth.haveAccount}</span>
+              <Button variant="quiet" className="-me-2.5" onClick={() => openStep('login')}>
+                {t.auth.signIn}
+              </Button>
+            </>
+          }
+        >
+          <FormField
+            id="register-name" label={t.auth.displayName} autoComplete="name" maxLength={100} required
+            value={regName} onValueChange={setRegName} error={fieldErrors.display_name?.[0]}
+          />
+          <FormField
+            id="register-email" label={t.auth.email} type="email" autoComplete="email" dir="ltr" required
+            value={regEmail} onValueChange={setRegEmail} error={fieldErrors.email?.[0]}
+          />
+          <FormField
+            id="register-password" label={t.auth.password} type="password"
+            autoComplete="new-password" required hint={t.settings.passwordHint}
+            value={regPassword} onValueChange={setRegPassword} error={fieldErrors.password?.[0]}
+          />
+        </AuthForm>
+      );
+    }
+    if (mode === 'verify-email') {
+      return (
+        <AuthForm
+          title={t.auth.verifyEmailTitle}
+          subtitle={t.auth.verifyEmailSubtitle.replace('{email}', pendingEmail || '—')}
+          submitLabel={t.auth.verifySubmit} busy={busy} onSubmit={handleVerifyEmail}
+          footer={
+            <>
+              <Button variant="quiet" className="-ms-2.5" disabled={busy} onClick={() => void handleResendCode()}>
+                {t.auth.resendCode}
+              </Button>
+              <BackToSignIn
+                disabled={busy}
+                onOpen={() => {
+                  writePendingEmail('');
+                  setPendingEmail('');
+                  openStep('login');
+                }}
+              />
+            </>
+          }
+        >
+          <div>
+            <SixDigitField
+              id="verify-code" label={t.auth.verifyCode} value={verifyCode} onValueChange={setVerifyCode}
+            />
+            <Button variant="quiet" className="-ms-2.5" disabled={busy} onClick={handleCorrectDetails}>
+              {t.auth.correctDetails}
+            </Button>
+          </div>
+        </AuthForm>
+      );
+    }
+    if (mode === 'forgot-request') {
+      return (
+        <AuthForm
+          title={t.auth.resetTitle} subtitle={t.auth.resetRequestSubtitle}
+          submitLabel={t.auth.sendResetCode} busy={busy} onSubmit={handleResetRequest}
+          footer={<BackToSignIn disabled={busy} onOpen={() => openStep('login')} />}
+        >
+          <FormField
+            id="reset-email" label={t.auth.email} type="email" autoComplete="email" dir="ltr" required
+            value={resetEmail} onValueChange={setResetEmail} error={fieldErrors.email?.[0]}
+          />
+        </AuthForm>
+      );
+    }
+    if (mode === 'forgot-verify') {
+      return (
+        <AuthForm
+          title={t.auth.resetTitle} subtitle={t.auth.resetVerifySubtitle}
+          submitLabel={t.auth.verifySubmit} busy={busy} onSubmit={handleResetVerify}
+          footer={
+            <Button
+              variant="quiet" className="-ms-2.5" disabled={busy}
+              onClick={() => {
+                clearResetStep();
+                openStep('forgot-request');
+              }}
+            >
+              {t.common.back}
+            </Button>
+          }
+        >
+          <SixDigitField
+            id="reset-code" label={t.auth.verifyCode} value={resetCode} onValueChange={setResetCode}
+          />
+        </AuthForm>
+      );
+    }
+    return (
+      <AuthForm
+        title={t.auth.resetNewPasswordTitle} submitLabel={t.common.save}
+        busy={busy} onSubmit={handleResetComplete}
+        footer={
+          <BackToSignIn
+            disabled={busy}
+            onOpen={() => {
+              clearResetStep();
+              openStep('login');
+            }}
+          />
+        }
+      >
+        <FormField
+          id="reset-new-password" label={t.auth.newPassword} type="password"
+          autoComplete="new-password" required hint={t.settings.passwordHint}
+          value={resetPassword} onValueChange={setResetPassword} error={fieldErrors.password?.[0]}
+        />
+        <FormField
+          id="reset-confirm-password" label={t.auth.confirmPassword} type="password"
+          autoComplete="new-password" required
+          value={resetPasswordConfirm} onValueChange={setResetPasswordConfirm}
+        />
+      </AuthForm>
+    );
+  };
 
   return (
-    <div className="min-h-dvh flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      <header className="w-full border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-          <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0 inline-flex items-center gap-2">
-            <img src="/penny-mark.svg" alt="" className="w-7 h-7 rounded-lg" />
-            {t.appName}
-          </span>
-
+    // On computers both halves share the middle row, so they start on the same line.
+    <div className="min-h-dvh grid lg:grid-cols-2 lg:grid-rows-[1fr_auto_1fr] bg-page text-ink">
+      <aside className="hidden lg:grid row-span-3 grid-rows-subgrid justify-items-center bg-soft px-5 py-12">
+        <div className="row-start-2 w-full max-w-sm">
+          <PennyName />
+          <p className="mt-7 text-3xl font-bold tracking-tight leading-tight text-balance">
+            {t.about.tagline}
+          </p>
+          <p className="mt-5 text-muted leading-relaxed">{t.about.introduction}</p>
         </div>
-      </header>
-
-      <main className="flex-1 flex items-center justify-center px-4 py-8 sm:py-12">
-        <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          <div className="hidden lg:block lg:col-span-6 space-y-5">
-            <p className="text-xs font-medium tracking-wide text-emerald-700 dark:text-emerald-400">
-              {t.tagline}
-            </p>
-            <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-900 dark:text-slate-50 text-balance leading-tight">
-              {language === 'ar'
-                ? 'دفتر مالي شخصي دقيق للدينار العراقي والدولار الأمريكي.'
-                : 'Quiet, exact accounting for IQD and USD.'}
-            </h1>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
-              {language === 'ar'
-                ? 'راقب حساباتك وأهداف الادخار، سجّل الدخل والمصاريف والتحويلات، وتتبّع الديون والميزانيات الشهرية والخطط المتكررة دون أي خلط بين العملتين.'
-                : 'Keep Iraqi dinar and US dollar balances distinct. Track accounts, savings targets, daily activity, personal debts, monthly budgets, and recurring commitments in one private ledger.'}
-            </p>
-            <div className="pt-2 grid grid-cols-2 gap-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-400">
-              <div>
-                <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  {language === 'ar' ? 'عملتان مستقلتان' : 'Dual-currency precision'}
-                </p>
-                <p className="mt-0.5">
-                  {language === 'ar'
-                    ? 'دقة عشرية كاملة دون تحويل قسري.'
-                    : 'Exact decimal strings without forced conversion.'}
-                </p>
-              </div>
-              <div>
-                <p className="font-semibold text-slate-900 dark:text-slate-100">
-                  {language === 'ar' ? 'تحكم كامل بالموافقة' : 'Explicit confirmations'}
-                </p>
-                <p className="mt-0.5">
-                  {language === 'ar'
-                    ? 'لا حركات متكررة تلقائية دون مراجعتك.'
-                    : 'Every recurring post and export is reviewed by you.'}
-                </p>
-              </div>
-            </div>
-          </div>
-
-          <div className="lg:col-span-6">
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 sm:p-7 space-y-5">
-              {backendUnavailable && (
-                <ErrorAlert
-                  error={new Error(t.common.serviceUnavailable || authError || '')}
-                  onRetry={() => void refreshSession()}
-                />
-              )}
-
-              {notice && (
-                <div
-                  role="status"
-                  className="rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/40 px-3.5 py-2.5 text-sm text-emerald-800 dark:text-emerald-200"
-                >
-                  {notice}
-                </div>
-              )}
-
-              <ErrorAlert error={error} />
-
-              {twoFactorPending ? (
-                <form onSubmit={handleTwoFactorSubmit} className="space-y-4">
-                  <div className="flex items-center gap-2.5">
-                    <ShieldCheck className="w-5 h-5 text-emerald-700 dark:text-emerald-400 shrink-0" />
-                    <h2 className="text-xl font-semibold">{t.auth.twoFactorTitle}</h2>
-                  </div>
-                  <p className="text-sm text-slate-600 dark:text-slate-400">
-                    {t.auth.twoFactorSubtitle}
-                  </p>
-
-                  <div>
-                    <label
-                      htmlFor="two-factor-input"
-                      className="block text-sm font-medium mb-1.5"
-                    >
-                      {useRecovery ? t.auth.recoveryCode : t.auth.otpCode}
-                    </label>
-                    <input
-                      id="two-factor-input"
-                      type="text"
-                      required
-                      autoComplete="one-time-code"
-                      value={twoFactorCode}
-                      onChange={(e) => setTwoFactorCode(e.target.value)}
-                      dir="ltr"
-                      placeholder={useRecovery ? 'XXXX-XXXX' : '000000'}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-base focus:border-emerald-600"
-                    />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setUseRecovery(!useRecovery);
-                      setTwoFactorCode('');
-                      clearFeedback();
-                    }}
-                    className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
-                  >
-                    {useRecovery ? t.auth.useOtpCode : t.auth.useRecoveryCode}
-                  </button>
-
-                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                    <button
-                      type="submit"
-                      disabled={busy}
-                      className="flex-1 min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                    >
-                      {busy ? t.common.loading : t.auth.verifyTwoFactor}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleCancelTwoFactor()}
-                      className="min-h-[44px] px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800"
-                    >
-                      {t.auth.cancelTwoFactor}
-                    </button>
-                  </div>
-                </form>
-              ) : mode === 'login' ? (
-                <form onSubmit={handleLogin} className="space-y-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{t.auth.signInTitle}</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                      {t.auth.signInSubtitle}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="login-email" className="block text-sm font-medium mb-1.5">
-                      {t.auth.email}
-                    </label>
-                    <input
-                      id="login-email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      dir="ltr"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                    {fieldErrors.email && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {fieldErrors.email[0]}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label htmlFor="login-password" className="block text-sm font-medium">
-                        {t.auth.password}
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          clearFeedback();
-                          setResetEmail(loginEmail);
-                          setMode('forgot-request');
-                        }}
-                        className="text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
-                      >
-                        {t.auth.forgotPassword}
-                      </button>
-                    </div>
-                    <input
-                      id="login-password"
-                      type="password"
-                      required
-                      autoComplete="current-password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                    {fieldErrors.password && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {fieldErrors.password[0]}
-                      </p>
-                    )}
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                  >
-                    {busy ? t.common.loading : t.auth.signIn}
-                  </button>
-
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-sm">
-                    <span className="text-slate-600 dark:text-slate-400">{t.auth.noAccount}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearFeedback();
-                        setMode('register');
-                      }}
-                      className="font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
-                    >
-                      {t.auth.createAccount}
-                    </button>
-                  </div>
-                </form>
-              ) : mode === 'register' ? (
-                <form onSubmit={handleRegister} className="space-y-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{t.auth.registerTitle}</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                      {t.auth.registerSubtitle}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="reg-name" className="block text-sm font-medium mb-1.5">
-                      {t.auth.displayName}
-                    </label>
-                    <input
-                      id="reg-name"
-                      type="text"
-                      required
-                      autoComplete="name"
-                      value={regName}
-                      onChange={(e) => setRegName(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                    {fieldErrors.display_name && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {fieldErrors.display_name[0]}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="reg-email" className="block text-sm font-medium mb-1.5">
-                      {t.auth.email}
-                    </label>
-                    <input
-                      id="reg-email"
-                      type="email"
-                      required
-                      autoComplete="email"
-                      dir="ltr"
-                      value={regEmail}
-                      onChange={(e) => setRegEmail(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                    {fieldErrors.email && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {fieldErrors.email[0]}
-                      </p>
-                    )}
-                  </div>
-
-                  <div>
-                    <label htmlFor="reg-password" className="block text-sm font-medium mb-1.5">
-                      {t.auth.password}
-                    </label>
-                    <input
-                      id="reg-password"
-                      type="password"
-                      required
-                      autoComplete="new-password"
-                      value={regPassword}
-                      onChange={(e) => setRegPassword(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                    {fieldErrors.password && (
-                      <p className="mt-1 text-xs text-red-600 dark:text-red-400">
-                        {fieldErrors.password[0]}
-                      </p>
-                    )}
-                  </div>
-
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t.common.timezone}: <span className="font-mono-num">{getDeviceTimezone()}</span>
-                  </p>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                  >
-                    {busy ? t.common.loading : t.auth.createAccount}
-                  </button>
-
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-sm">
-                    <span className="text-slate-600 dark:text-slate-400">{t.auth.haveAccount}</span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        clearFeedback();
-                        setMode('login');
-                      }}
-                      className="font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
-                    >
-                      {t.auth.signIn}
-                    </button>
-                  </div>
-                </form>
-              ) : mode === 'verify-email' ? (
-                <form onSubmit={handleVerifyEmail} className="space-y-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{t.auth.verifyEmailTitle}</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                      {t.auth.verifyEmailSubtitle.replace('{email}', pendingEmail || '—')}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="verify-code" className="block text-sm font-medium mb-1.5">
-                      {t.auth.verifyCode}
-                    </label>
-                    <input
-                      id="verify-code"
-                      type="text"
-                      inputMode="numeric"
-                      required
-                      maxLength={6}
-                      dir="ltr"
-                      value={verifyCode}
-                      onChange={(e) => setVerifyCode(e.target.value)}
-                      placeholder="000000"
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-base tracking-widest"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                  >
-                    {busy ? t.common.loading : t.auth.verifySubmit}
-                  </button>
-
-                  <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-sm">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleResendCode()}
-                      className="font-medium text-emerald-700 dark:text-emerald-400 hover:underline"
-                    >
-                      {t.auth.resendCode}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        writePendingEmail('');
-                        setPendingEmail('');
-                        clearFeedback();
-                        setMode('login');
-                      }}
-                      className="text-slate-600 dark:text-slate-400 hover:underline"
-                    >
-                      {t.auth.backToSignIn}
-                    </button>
-                  </div>
-                </form>
-              ) : mode === 'forgot-request' ? (
-                <form onSubmit={handleResetRequest} className="space-y-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{t.auth.resetTitle}</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                      {t.auth.resetRequestSubtitle}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="reset-email" className="block text-sm font-medium mb-1.5">
-                      {t.auth.email}
-                    </label>
-                    <input
-                      id="reset-email"
-                      type="email"
-                      required
-                      dir="ltr"
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                  >
-                    {busy ? t.common.loading : t.auth.sendResetCode}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearFeedback();
-                      setMode('login');
-                    }}
-                    className="text-sm text-slate-600 dark:text-slate-400 hover:underline"
-                  >
-                    {t.auth.backToSignIn}
-                  </button>
-                </form>
-              ) : mode === 'forgot-verify' ? (
-                <form onSubmit={handleResetVerify} className="space-y-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{t.auth.resetTitle}</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                      {t.auth.resetVerifySubtitle}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="reset-code" className="block text-sm font-medium mb-1.5">
-                      {t.auth.verifyCode}
-                    </label>
-                    <input
-                      id="reset-code"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      required
-                      dir="ltr"
-                      value={resetCode}
-                      onChange={(e) => setResetCode(e.target.value)}
-                      placeholder="000000"
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 font-mono-num text-base tracking-widest"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                  >
-                    {busy ? t.common.loading : t.auth.verifySubmit}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearFeedback();
-                      setMode('forgot-request');
-                    }}
-                    className="text-sm text-slate-600 dark:text-slate-400 hover:underline"
-                  >
-                    {t.common.back}
-                  </button>
-                </form>
-              ) : (
-                <form onSubmit={handleResetComplete} className="space-y-4">
-                  <div>
-                    <h2 className="text-xl font-semibold">{t.auth.resetNewPasswordTitle}</h2>
-                    <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-                      {t.auth.resetNewPasswordSubtitle}
-                    </p>
-                  </div>
-
-                  <div>
-                    <label htmlFor="reset-new-pw" className="block text-sm font-medium mb-1.5">
-                      {t.auth.newPassword}
-                    </label>
-                    <input
-                      id="reset-new-pw"
-                      type="password"
-                      required
-                      autoComplete="new-password"
-                      value={resetPassword}
-                      onChange={(e) => setResetPassword(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                  </div>
-
-                  <div>
-                    <label htmlFor="reset-confirm-pw" className="block text-sm font-medium mb-1.5">
-                      {t.auth.confirmPassword}
-                    </label>
-                    <input
-                      id="reset-confirm-pw"
-                      type="password"
-                      required
-                      autoComplete="new-password"
-                      value={resetPasswordConfirm}
-                      onChange={(e) => setResetPasswordConfirm(e.target.value)}
-                      className="w-full min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-                    />
-                  </div>
-
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    className="w-full min-h-[44px] px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-sm font-medium disabled:opacity-50"
-                  >
-                    {busy ? t.common.loading : t.common.save}
-                  </button>
-                </form>
-              )}
-            </div>
-          </div>
+      </aside>
+      <main className="flex justify-center px-5 pt-16 pb-6 sm:items-center sm:pt-28 sm:pb-12 lg:pt-12 lg:grid lg:row-span-3 lg:grid-rows-subgrid lg:items-start lg:justify-stretch lg:justify-items-center">
+        <div className="w-full max-w-sm space-y-6 lg:row-start-2">
+          <div className="mb-10 lg:hidden"><PennyName /></div>
+          {backendUnavailable && (
+            <ErrorAlert
+              error={new Error(t.common.serviceUnavailable)}
+              onRetry={() => void refreshSession()}
+            />
+          )}
+          {notice && <Notice>{notice}</Notice>}
+          {!shownInField && <ErrorAlert error={error} />}
+          {step()}
         </div>
       </main>
     </div>
+  );
+}
+
+function PennyName() {
+  const { t } = useI18n();
+  return (
+    <p className="flex items-center gap-3 text-xl font-bold tracking-tight">
+      {/* On computers as tall as the form's title, which is on the same line. */}
+      <img src="/penny-mark.svg" alt="" className="w-10 h-10 rounded-xl lg:w-8 lg:h-8 lg:rounded-lg" />
+      {t.appName}
+    </p>
   );
 }

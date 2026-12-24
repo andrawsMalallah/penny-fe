@@ -1,7 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { ApiError, clearCsrfToken, refreshCsrfToken } from '../api/client';
+import { ApiError, clearCsrfToken, onRejectedRequest, refreshCsrfToken } from '../api/client';
 import { authApi, settingsApi } from '../api/endpoints';
 import type { UserProfile, UserSettings } from '../api/types';
+import { createSessionEndCheck } from './sessionEnd';
 import { getStartupSession } from './sessionStartup';
 
 const PENDING_EMAIL_KEY = 'penny.pending-email';
@@ -32,11 +33,12 @@ interface AuthContextValue {
   twoFactorPending: boolean;
   settings: UserSettings | null;
   backendUnavailable: boolean;
-  authError: string | null;
   sessionCheckFailed: boolean;
+  sessionEnded: boolean;
   refreshSession: () => Promise<void>;
   refreshSettings: () => Promise<void>;
   setAuthenticatedUser: (user: UserProfile | null, twoFactorPending?: boolean) => void;
+  updateProfile: (user: UserProfile) => void;
   setSettings: (settings: UserSettings | null) => void;
   signOut: () => Promise<void>;
 }
@@ -49,8 +51,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [twoFactorPending, setTwoFactorPending] = useState(false);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [backendUnavailable, setBackendUnavailable] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
   const [sessionCheckFailed, setSessionCheckFailed] = useState(false);
+  const [sessionEnded, setSessionEnded] = useState(false);
 
   const refreshSettings = useCallback(async () => {
     try {
@@ -63,7 +65,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshSession = useCallback(async () => {
     setLoading(true);
-    setAuthError(null);
     try {
       await refreshCsrfToken();
       const session = await getStartupSession(authApi.getSession);
@@ -81,9 +82,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setSessionCheckFailed(true);
       if (err instanceof ApiError && err.isServiceUnavailable) {
         setBackendUnavailable(true);
-        setAuthError(err.message);
-      } else if (err instanceof Error) {
-        setAuthError(err.message);
       }
       // A failed check cannot prove that the browser session ended.
     } finally {
@@ -95,12 +93,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     void refreshSession();
   }, [refreshSession]);
 
+  const isSignedIn = user !== null;
+  useEffect(() => {
+    if (!isSignedIn) return;
+    // Sessions expire while a page is open; show the sign-in page instead of errors.
+    return onRejectedRequest(
+      createSessionEndCheck(authApi.getSession, () => {
+        setUser(null);
+        setTwoFactorPending(false);
+        setSettings(null);
+        setSessionEnded(true);
+      })
+    );
+  }, [isSignedIn]);
+
   const setAuthenticatedUser = useCallback(
     (nextUser: UserProfile | null, nextTwoFactorPending = false) => {
       setUser(nextUser);
       setTwoFactorPending(nextTwoFactorPending);
       setBackendUnavailable(false);
       setSessionCheckFailed(false);
+      setSessionEnded(false);
       if (nextUser) {
         writePendingEmail('');
         void refreshSettings();
@@ -118,6 +131,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setTwoFactorPending(false);
     setSettings(null);
     setSessionCheckFailed(false);
+    setSessionEnded(false);
   }, []);
 
   return (
@@ -128,11 +142,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         twoFactorPending,
         settings,
         backendUnavailable,
-        authError,
         sessionCheckFailed,
+        sessionEnded,
         refreshSession,
         refreshSettings,
         setAuthenticatedUser,
+        updateProfile: setUser,
         setSettings,
         signOut,
       }}

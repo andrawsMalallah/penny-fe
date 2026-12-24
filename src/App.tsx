@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { NoticeProvider } from './context/NoticeContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { I18nProvider, useI18n } from './i18n/useI18n';
 import {
+  DEFAULT_ACTIVITY_FILTERS,
   buildHashRoute,
   parseHashRoute,
   type ActivityFilters,
   type AppRouteName,
   type ParsedRoute,
 } from './utils/router';
+import { goBackOrOpen, openPage } from './utils/pageHistory';
+import { usePageStartsAtTop } from './utils/usePageStartsAtTop';
 import { AppShell } from './components/layout/AppShell';
+import { Button } from './components/ui/Button';
+import { dialogHistory } from './components/ui/dialogHistory';
 import { AuthFlow } from './features/auth/AuthFlow';
 import { OverviewPage } from './features/overview/OverviewPage';
 import { ActivityPage } from './features/activity/ActivityPage';
 import { AccountsPage } from './features/accounts/AccountsPage';
+import { GroupsPage } from './features/accounts/GroupsPage';
+import { CategoriesPage } from './features/categories/CategoriesPage';
+import { MorePage } from './features/more/MorePage';
 import { DebtsPage } from './features/debts/DebtsPage';
 import { DebtDetailPage } from './features/debts/DebtDetailPage';
 import { BudgetsPage } from './features/budgets/BudgetsPage';
@@ -29,8 +38,17 @@ function PennyAppContent() {
   const [route, setRoute] = useState<ParsedRoute>(() =>
     parseHashRoute(typeof window !== 'undefined' ? window.location.hash : '')
   );
-  const [quickTxOpen, setQuickTxOpen] = useState(false);
+  const page = `${route.name}/${route.debtId ?? ''}/${route.settingsSection ?? ''}`;
+  usePageStartsAtTop(page);
+  const [newEntryOpen, setNewEntryOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  // Set while Recurring was opened by pressing a plan on Overview.
+  const [highlightedPlanId, setHighlightedPlanId] = useState<number | null>(null);
+
+  // The highlight is for that one visit, not for later ones.
+  useEffect(() => {
+    if (!user || route.name !== 'recurring') setHighlightedPlanId(null);
+  }, [user, route.name]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -47,33 +65,42 @@ function PennyAppContent() {
 
   const navigate = useCallback((next: Partial<ParsedRoute> & { name: AppRouteName }) => {
     const hash = buildHashRoute(next);
-    if (window.location.hash !== hash) {
-      window.location.hash = hash;
-    } else {
-      setRoute(parseHashRoute(hash));
-    }
+    // A closing dialog still removes its history entry, which would undo a new address.
+    dialogHistory.whenClosed(() => {
+      if (window.location.hash !== hash) openPage(hash);
+      else setRoute(parseHashRoute(hash));
+    });
   }, []);
+
+  const goBack = (usualPage: AppRouteName) =>
+    dialogHistory.whenClosed(() => goBackOrOpen(buildHashRoute({ name: usualPage })));
 
   const handleUpdateActivityFilters = useCallback(
     (filters: ActivityFilters) => {
       const hash = buildHashRoute({ name: 'activity', activity: filters });
-      window.history.replaceState(null, '', hash);
-      setRoute(parseHashRoute(hash));
+      dialogHistory.whenClosed(() => {
+        window.history.replaceState(null, '', hash);
+        setRoute(parseHashRoute(hash));
+      });
     },
     []
   );
 
+  const openEntries = (filters: Partial<ActivityFilters>) =>
+    navigate({ name: 'activity', activity: { ...DEFAULT_ACTIVITY_FILTERS, ...filters } });
+  const openAccountEntries = (accountId: number) => openEntries({ account: String(accountId) });
+
   if (loading) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-600 dark:text-slate-400" role="status" aria-label={t.common.loading}>
+      <div className="min-h-dvh flex items-center justify-center bg-page text-muted" role="status" aria-label={t.common.loading}>
         <div className="w-44 text-center space-y-4">
           <img src="/penny-mark.svg" alt="" className="w-12 h-12 rounded-xl mx-auto" />
           <div>
-            <p className="text-xl font-bold text-slate-900 dark:text-slate-100">{t.appName}</p>
+            <p className="text-xl font-bold text-ink">{t.appName}</p>
             <p className="mt-1 text-sm">{t.common.loading}</p>
           </div>
-          <div className="h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800" aria-hidden="true">
-            <span className="penny-loading-bar block h-full w-1/3 rounded-full bg-emerald-600 dark:bg-emerald-400" />
+          <div className="h-1 overflow-hidden rounded-full bg-track" aria-hidden="true">
+            <span className="penny-loading-bar block h-full w-1/3 rounded-full bg-accent" />
           </div>
         </div>
       </div>
@@ -82,20 +109,14 @@ function PennyAppContent() {
 
   if (sessionCheckFailed) {
     return (
-      <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950 px-4 text-slate-900 dark:text-slate-100">
-        <div role="alert" className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-center shadow-sm">
+      <div className="min-h-dvh flex items-center justify-center bg-page px-4 text-ink">
+        <div role="alert" className="w-full max-w-md p-6 text-center">
           <img src="/penny-mark.svg" alt="" className="w-12 h-12 rounded-xl mx-auto" />
           <h1 className="mt-4 text-xl font-semibold">{t.common.sessionCheckFailedTitle}</h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-2 text-sm text-muted">
             {t.common.sessionCheckFailedBody}
           </p>
-          <button
-            type="button"
-            onClick={() => void refreshSession()}
-            className="mt-5 min-h-[44px] px-5 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-sm font-medium"
-          >
-            {t.common.retry}
-          </button>
+          <Button className="mt-5" onClick={() => void refreshSession()}>{t.common.retry}</Button>
         </div>
       </div>
     );
@@ -106,16 +127,22 @@ function PennyAppContent() {
   }
 
   return (
-    <>
+    <NoticeProvider page={page} onUndone={() => setRefreshTick((v) => v + 1)}>
       <AppShell
         currentRoute={route.name}
         onNavigate={(name) => navigate({ name })}
-        onQuickAddTransaction={() => setQuickTxOpen(true)}
+        onNewEntry={() => setNewEntryOpen(true)}
       >
         {route.name === 'overview' && (
           <OverviewPage
             onNavigate={(name) => navigate({ name })}
-            onQuickAddTransaction={() => setQuickTxOpen(true)}
+            onOpenDebt={(debtId) => navigate({ name: 'debt-detail', debtId })}
+            onOpenPlan={(planId) => {
+              setHighlightedPlanId(planId);
+              navigate({ name: 'recurring' });
+            }}
+            onOpenAccount={openAccountEntries}
+            onNewEntry={() => setNewEntryOpen(true)}
             refreshTrigger={refreshTick}
           />
         )}
@@ -125,20 +152,43 @@ function PennyAppContent() {
             filters={route.activity}
             onUpdateFilters={handleUpdateActivityFilters}
             onOpenDebt={(debtId) => navigate({ name: 'debt-detail', debtId })}
+            onNewEntry={() => setNewEntryOpen(true)}
             refreshTrigger={refreshTick}
           />
         )}
 
-        {route.name === 'accounts' && <AccountsPage />}
+        {route.name === 'accounts' && (
+          <AccountsPage
+            groupId={route.groupId}
+            onShowAllGroups={() => navigate({ name: 'accounts' })}
+            onOpenAccount={openAccountEntries}
+            refreshTrigger={refreshTick}
+          />
+        )}
+
+        {route.name === 'groups' && (
+          <GroupsPage
+            onOpenGroup={(groupId) => navigate({ name: 'accounts', groupId })}
+            refreshTrigger={refreshTick}
+          />
+        )}
+
+        {route.name === 'categories' && <CategoriesPage refreshTrigger={refreshTick} />}
+
+        {route.name === 'more' && <MorePage onNavigate={(name) => navigate({ name })} />}
 
         {route.name === 'debts' && (
-          <DebtsPage onOpenDebt={(debtId) => navigate({ name: 'debt-detail', debtId })} />
+          <DebtsPage
+            onOpenDebt={(debtId) => navigate({ name: 'debt-detail', debtId })}
+            refreshTrigger={refreshTick}
+          />
         )}
 
         {route.name === 'debt-detail' && route.debtId && (
           <DebtDetailPage
             debtId={route.debtId}
-            onBack={() => navigate({ name: 'debts' })}
+            onBack={() => goBack('debts')}
+            refreshTrigger={refreshTick}
           />
         )}
 
@@ -146,32 +196,50 @@ function PennyAppContent() {
           <BudgetsPage
             month={route.month}
             onChangeMonth={(month) => navigate({ name: 'budgets', month })}
+            refreshTrigger={refreshTick}
           />
         )}
 
-        {route.name === 'recurring' && <RecurringPage />}
+        {route.name === 'recurring' && (
+          <RecurringPage
+            // Other plans, or the menu, start the page again with its usual filters.
+            key={`${route.accountId}/${route.categoryId}`}
+            accountId={route.accountId}
+            categoryId={route.categoryId}
+            highlightedPlanId={highlightedPlanId}
+            refreshTrigger={refreshTick}
+          />
+        )}
 
         {(route.name === 'analytics' || route.name === 'monthly') && (
           <AnalyticsPage
-            initialTab={route.name === 'monthly' ? 'monthly' : 'period'}
-            initialMonth={route.month}
-            onSyncRoute={(tab, month) =>
-              navigate({ name: tab === 'monthly' ? 'monthly' : 'analytics', month })
+            view={route.name === 'monthly' ? 'monthly' : 'period'}
+            month={route.month}
+            onChangeView={(view, month) =>
+              navigate({ name: view === 'monthly' ? 'monthly' : 'analytics', month })
             }
+            onOpenEntries={openEntries}
+            refreshTrigger={refreshTick}
           />
         )}
 
-        {route.name === 'settings' && <SettingsPage />}
+        {route.name === 'settings' && (
+          <SettingsPage
+            section={route.settingsSection}
+            onBack={() => goBack('settings')}
+            onOpenSection={(settingsSection) => navigate({ name: 'settings', settingsSection })}
+          />
+        )}
       </AppShell>
 
       <TransactionModal
-        open={quickTxOpen}
-        onClose={() => setQuickTxOpen(false)}
+        open={newEntryOpen}
+        onClose={() => setNewEntryOpen(false)}
         onSaved={() => {
           setRefreshTick((v) => v + 1);
         }}
       />
-    </>
+    </NoticeProvider>
   );
 }
 

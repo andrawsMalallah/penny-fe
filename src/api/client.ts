@@ -1,3 +1,6 @@
+import { pageLanguage } from '../i18n/pageLanguage';
+import { translations } from '../i18n/translations';
+
 export class ApiError extends Error {
   status: number;
   fieldErrors: Record<string, string[]>;
@@ -25,6 +28,21 @@ export class ApiError extends Error {
 
 let inMemoryCsrfToken: string | null = null;
 let csrfFetchInFlight: Promise<string | null> | null = null;
+let rejectedRequestListener: (() => void) | null = null;
+
+/** Hear about refused (403) requests, which may mean that the session ended. */
+export function onRejectedRequest(listener: () => void): () => void {
+  rejectedRequestListener = listener;
+  return () => {
+    if (rejectedRequestListener === listener) rejectedRequestListener = null;
+  };
+}
+
+/** For the CSV download, which does not go through apiRequest. */
+export function reportRejectedRequest(): void {
+  clearCsrfToken();
+  rejectedRequestListener?.();
+}
 
 export function clearCsrfToken(): void {
   inMemoryCsrfToken = null;
@@ -35,7 +53,7 @@ function normalizeFieldErrors(payload: unknown): {
   fieldErrors: Record<string, string[]>;
 } {
   if (!payload || typeof payload !== 'object') {
-    return { message: 'Request failed.', fieldErrors: {} };
+    return { message: '', fieldErrors: {} };
   }
 
   const record = payload as Record<string, unknown>;
@@ -71,7 +89,7 @@ function normalizeFieldErrors(payload: unknown): {
       for (const [nk, nv] of Object.entries(nested.fieldErrors)) {
         fieldErrors[`${key}.${nk}`] = nv;
       }
-      if (nested.message && nested.message !== 'Request failed.') {
+      if (nested.message) {
         topMessages.push(nested.message);
       }
     }
@@ -86,7 +104,7 @@ function normalizeFieldErrors(payload: unknown): {
     return { message: firstField[0], fieldErrors };
   }
 
-  return { message: 'Request failed.', fieldErrors };
+  return { message: '', fieldErrors };
 }
 
 export async function refreshCsrfToken(): Promise<string | null> {
@@ -145,14 +163,17 @@ export async function apiRequest<T>(
     }
   }
 
+  const errorTexts = translations[pageLanguage()].common;
   const headers: Record<string, string> = {
     Accept: 'application/json',
+    // The server answers with errors in this language.
+    'Accept-Language': pageLanguage(),
   };
 
   if (method === 'POST') {
     if (!inMemoryCsrfToken) {
       if (!(await refreshCsrfToken())) {
-        throw new ApiError('Unable to start a secure session. Refresh and try again.', {
+        throw new ApiError(errorTexts.serviceUnavailable, {
           status: 0,
           isServiceUnavailable: true,
         });
@@ -177,7 +198,7 @@ export async function apiRequest<T>(
       cache: options?.cache,
     });
   } catch {
-    throw new ApiError('Unable to reach the Penny backend service.', {
+    throw new ApiError(errorTexts.serviceUnavailable, {
       status: 0,
       isServiceUnavailable: true,
     });
@@ -188,27 +209,25 @@ export async function apiRequest<T>(
   }
 
   if (response.status === 403) {
-    clearCsrfToken();
+    reportRejectedRequest();
   }
 
   const contentType = response.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    throw new ApiError(
-      response.status === 404 || response.status >= 500
-        ? 'Penny backend API is unavailable on this origin.'
-        : 'Unexpected non-JSON response from server.',
-      {
-        status: response.status,
-        isServiceUnavailable: response.status === 404 || response.status >= 500,
-      }
-    );
+    throw new ApiError(errorTexts.requestFailed, {
+      status: response.status,
+      isServiceUnavailable: response.status === 404 || response.status >= 500,
+    });
   }
 
   const data: unknown = await response.json();
 
   if (!response.ok) {
     const { message, fieldErrors } = normalizeFieldErrors(data);
-    throw new ApiError(message, { status: response.status, fieldErrors });
+    throw new ApiError(message || errorTexts.requestFailed, {
+      status: response.status,
+      fieldErrors,
+    });
   }
 
   return data as T;

@@ -49,6 +49,7 @@ type BackendCategoryBreakdown = {
   category_name_en: string;
   category_name_ar: string;
   category_archived: boolean;
+  category_icon: string;
   IQD: string;
   USD: string;
 };
@@ -63,7 +64,7 @@ type BackendPersonBreakdown = {
 
 export type BackendAnalytics = {
   period: BackendPeriod;
-  current: CurrencyMap<{ held: string; owed_to_me: string; i_owe: string; net: string }>;
+  current: CurrencyMap<{ held: string; archived: string; owed_to_me: string; i_owe: string; net: string }>;
   activity: CurrencyMap<BackendFlow>;
   trends: Array<{
     month: string;
@@ -171,6 +172,7 @@ export function adaptCategoryBreakdownPage(
     name_en: row.category_name_en,
     name_ar: row.category_name_ar,
     archived: row.category_archived,
+    icon: row.category_icon,
     spent_iqd: row.IQD,
     spent_usd: row.USD,
   }));
@@ -206,12 +208,14 @@ export function adaptAnalytics(response: BackendAnalytics): AnalyticsSummaryResp
     position: {
       IQD: {
         holdings: response.current.IQD.held,
+        archived: response.current.IQD.archived,
         owed_to_me: response.current.IQD.owed_to_me,
         i_owe: response.current.IQD.i_owe,
         net_position: response.current.IQD.net,
       },
       USD: {
         holdings: response.current.USD.held,
+        archived: response.current.USD.archived,
         owed_to_me: response.current.USD.owed_to_me,
         i_owe: response.current.USD.i_owe,
         net_position: response.current.USD.net,
@@ -243,6 +247,7 @@ export function adaptMonthlyReview(response: BackendMonthlyReview): MonthlyRevie
       name_en: row.category_name_en,
       name_ar: row.category_name_ar,
       archived: row.category_archived,
+      icon: row.category_icon,
       spent: row[currency],
     }));
   return {

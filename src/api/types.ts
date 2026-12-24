@@ -40,6 +40,12 @@ export interface UserSettings {
   exchange_rate: string | null;
 }
 
+/** The second sign-in step; `recovery` means `otp` holds a recovery code. */
+export interface FactorProof {
+  otp: string;
+  recovery: boolean;
+}
+
 export interface TwoFactorStatus {
   enabled: boolean;
   recovery_remaining: number;
@@ -69,6 +75,7 @@ export interface Account {
   name: string;
   group: number | null;
   group_name: string | null;
+  group_archived: boolean;
   archived: boolean;
   created_at: string;
   balance_iqd: string;
@@ -79,10 +86,28 @@ export interface Account {
   opening: AccountOpening;
 }
 
+/** What still uses an account. At most five names are listed; the counts are complete. */
+export interface AccountArchiveBlockers {
+  balance_iqd: string;
+  balance_usd: string;
+  plan_count: number;
+  plans: string[];
+  debt_count: number;
+  debts: string[];
+}
+
+export interface CategoryArchiveBlockers {
+  plan_count: number;
+  plans: string[];
+  has_budget: boolean;
+}
+
 export interface ExpenseCategory {
   id: number;
   name_en: string;
   name_ar: string;
+  /** One of the names in `categoryIcons.ts`, or empty when none was chosen. */
+  icon: string;
   archived: boolean;
   created_at?: string;
 }
@@ -92,6 +117,9 @@ export interface DebtPerson {
   name: string;
   archived?: boolean;
   created_at?: string;
+  debt_count: number;
+  /** Someone who still owes, or is owed, money cannot be deleted. */
+  has_unsettled_debt: boolean;
 }
 
 export type TransactionKind =
@@ -117,6 +145,7 @@ export interface Transaction {
   category_name_ar?: string | null;
   category_name?: string | null;
   category_archived?: boolean;
+  category_icon?: string | null;
   kind: TransactionKind;
   currency: CurrencyCode;
   amount: string;
@@ -129,6 +158,17 @@ export interface Transaction {
   debt_person_name?: string | null;
   version: number;
   created_at?: string;
+}
+
+/** What one whole day's income and spending add up to, also when the day spans two pages. */
+export interface DayTotals {
+  date: string;
+  IQD: { income: string; expense: string };
+  USD: { income: string; expense: string };
+}
+
+export interface TransactionPage extends PaginatedResponse<Transaction> {
+  day_totals: DayTotals[];
 }
 
 export type DebtDirection = 'owed_to_me' | 'i_owe';
@@ -150,7 +190,9 @@ export interface Debt {
   remaining: string;
   repayment_count: number;
   status: DebtStatus;
+  /** The day the money was lent or borrowed. */
   date: string;
+  due_date: string | null;
   note: string;
   version: number;
   created_at?: string;
@@ -178,6 +220,7 @@ export interface BudgetCurrencyRow {
 
 export interface BudgetRow {
   category_id: number;
+  icon: string;
   name_en: string;
   name_ar: string;
   archived: boolean;
@@ -203,6 +246,7 @@ export interface RecurringPlan {
   category_name_ar?: string | null;
   category_name?: string | null;
   category_archived?: boolean;
+  category_icon?: string | null;
   currency: CurrencyCode;
   amount: string;
   note: string;
@@ -212,6 +256,23 @@ export interface RecurringPlan {
   state: RecurringState;
   version: number;
   created_at?: string;
+}
+
+export interface ListedPlan extends RecurringPlan {
+  /** Dates not confirmed or skipped yet; the server stops counting at 100. */
+  waiting_count: number;
+  /** The oldest of those dates. */
+  waiting_since: string | null;
+}
+
+export interface WaitingPlan extends ListedPlan {
+  waiting_since: string;
+}
+
+export interface WaitingPlansResponse {
+  count: number;
+  /** Only the longest waiting ones. */
+  results: WaitingPlan[];
 }
 
 export interface PendingOccurrencesResponse {
@@ -235,6 +296,8 @@ export interface CurrencyFlowSummary {
 
 export interface CurrencyPositionSummary {
   holdings: string;
+  /** The part of holdings that is in archived accounts. */
+  archived: string;
   owed_to_me: string;
   i_owe: string;
   net_position: string;
@@ -266,6 +329,7 @@ export interface GroupBreakdownRow {
 
 export interface CategoryBreakdownRow {
   category_id: number;
+  icon: string;
   name_en: string;
   name_ar: string;
   archived: boolean;
@@ -303,6 +367,15 @@ export interface AnalyticsSummaryResponse {
   people: PaginatedResponse<PersonDebtBreakdownRow>;
 }
 
+export interface TopCategory {
+  category_id: number;
+  icon: string;
+  name_en: string;
+  name_ar: string;
+  archived?: boolean;
+  spent: string;
+}
+
 export interface MonthlyReviewResponse {
   month: string;
   previous_month: string;
@@ -316,20 +389,8 @@ export interface MonthlyReviewResponse {
     USD: CurrencyFlowSummary;
   };
   top_categories: {
-    IQD: Array<{
-      category_id: number;
-      name_en: string;
-      name_ar: string;
-      archived?: boolean;
-      spent: string;
-    }>;
-    USD: Array<{
-      category_id: number;
-      name_en: string;
-      name_ar: string;
-      archived?: boolean;
-      spent: string;
-    }>;
+    IQD: TopCategory[];
+    USD: TopCategory[];
   };
   budgets: PaginatedResponse<BudgetRow>;
 }
