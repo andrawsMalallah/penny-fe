@@ -43,15 +43,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
     const colorScheme = document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]');
     if (resolvedTheme === 'dark') {
       root.classList.add('dark');
     } else {
       root.classList.remove('dark');
     }
-    // The phone's status bar continues the page, so these match --penny-page in index.css.
-    if (themeColor) themeColor.content = resolvedTheme === 'dark' ? '#111313' : '#ffffff';
     if (colorScheme) colorScheme.content = resolvedTheme;
   }, [resolvedTheme]);
 
