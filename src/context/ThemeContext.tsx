@@ -13,6 +13,20 @@ function readStoredAppearance(): AppearancePreference {
   return 'system';
 }
 
+/**
+ * Colors the phone's status bar like the page in dark mode. In light mode the phone keeps its
+ * own color, because a white bar can hide the time and signal icons.
+ */
+function matchStatusBar(theme: 'light' | 'dark') {
+  document.querySelector('meta[name="theme-color"]')?.remove();
+  if (theme === 'light') return;
+  const themeColor = document.createElement('meta');
+  themeColor.name = 'theme-color';
+  themeColor.content = getComputedStyle(document.documentElement)
+    .getPropertyValue('--penny-page').trim();
+  document.head.append(themeColor);
+}
+
 interface ThemeContextValue {
   appearance: AppearancePreference;
   resolvedTheme: 'light' | 'dark';
@@ -50,6 +64,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       root.classList.remove('dark');
     }
     if (colorScheme) colorScheme.content = resolvedTheme;
+    matchStatusBar(resolvedTheme);
   }, [resolvedTheme]);
 
   const setAppearance = useCallback((pref: AppearancePreference) => {
